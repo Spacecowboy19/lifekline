@@ -5,10 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:server": "node --watch server/index.js",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server/index.js"
   },
   "dependencies": {
+    "express": "^4.22.3",
     "lucide-react": "^0.561.0",
     "lunar-javascript": "^1.7.9",
     "react": "^19.0.0",

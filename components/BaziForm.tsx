@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { UserInput, Gender } from '../types';
 import { computeBazi, getHourBranch } from '../utils/bazi';
-import { Loader2, Sparkles, MapPin, Clock, Settings, CalendarDays } from 'lucide-react';
+import { Loader2, Sparkles, MapPin, Clock, CalendarDays } from 'lucide-react';
 
 interface BaziFormProps {
   onSubmit: (data: UserInput) => void;
@@ -18,12 +18,9 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
     birthTime: '',
     timeUnknown: false,
     birthPlace: '',
-    modelName: 'gemini-3-pro-preview',
-    apiBaseUrl: 'https://max.openai365.top/v1',
-    apiKey: '',
   });
 
-  const [formErrors, setFormErrors] = useState<{ birthDate?: string, birthTime?: string, modelName?: string, apiBaseUrl?: string, apiKey?: string }>({});
+  const [formErrors, setFormErrors] = useState<{ birthDate?: string, birthTime?: string }>({});
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -57,9 +54,6 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
     const errors: typeof formErrors = {};
     if (!formData.birthDate) errors.birthDate = '请选择出生日期';
     if (!formData.timeUnknown && !formData.birthTime) errors.birthTime = '请选择出生时间，或勾选「时辰不详」';
-    if (!formData.modelName.trim()) errors.modelName = '请输入模型名称';
-    if (!formData.apiBaseUrl.trim()) errors.apiBaseUrl = '请输入 API Base URL';
-    if (!formData.apiKey.trim()) errors.apiKey = '请输入 API Key';
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -72,9 +66,6 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
       birthDate: formData.birthDate,
       birthTime: formData.timeUnknown ? '12:00' : formData.birthTime,
       birthPlace: formData.birthPlace,
-      modelName: formData.modelName,
-      apiBaseUrl: formData.apiBaseUrl,
-      apiKey: formData.apiKey,
     });
   };
 
@@ -223,52 +214,6 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
             </div>
           </div>
         )}
-
-        {/* API Configuration Section */}
-        <div className="bg-stone-50 p-4 rounded-xl border border-stone-200">
-          <div className="flex items-center gap-2 mb-3 text-stone-700 text-sm font-bold">
-            <Settings className="w-4 h-4" />
-            <span>模型接口设置 (必填)</span>
-          </div>
-          <div className="space-y-3">
-            <div>
-              <label className="block text-xs font-bold text-stone-600 mb-1">使用模型</label>
-              <input
-                type="text"
-                name="modelName"
-                value={formData.modelName}
-                onChange={handleChange}
-                placeholder="gemini-3-pro-preview"
-                className={`${inputClass(formErrors.modelName)} text-xs font-mono`}
-              />
-              {formErrors.modelName && <p className="text-red-500 text-xs mt-1">{formErrors.modelName}</p>}
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-stone-600 mb-1">API Base URL</label>
-              <input
-                type="text"
-                name="apiBaseUrl"
-                value={formData.apiBaseUrl}
-                onChange={handleChange}
-                placeholder="https://max.openai365.top/v1"
-                className={`${inputClass(formErrors.apiBaseUrl)} text-xs font-mono`}
-              />
-              {formErrors.apiBaseUrl && <p className="text-red-500 text-xs mt-1">{formErrors.apiBaseUrl}</p>}
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-stone-600 mb-1">API Key</label>
-              <input
-                type="password"
-                name="apiKey"
-                value={formData.apiKey}
-                onChange={handleChange}
-                placeholder="sk-... （输入 demo 可离线体验）"
-                className={`${inputClass(formErrors.apiKey)} text-xs font-mono`}
-              />
-              {formErrors.apiKey && <p className="text-red-500 text-xs mt-1">{formErrors.apiKey}</p>}
-            </div>
-          </div>
-        </div>
 
         <button
           type="submit"

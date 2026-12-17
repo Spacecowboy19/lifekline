@@ -2,8 +2,6 @@
 
 > **基于 AI 大模型和传统八字命理，将人生运势以 K 线图形式可视化展现。**
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/5lin/lifekline)
-
 ---
 
 ## ✨ 功能特点
@@ -12,38 +10,52 @@
 2. **自动排盘**: 只需输入出生年月日时，后台自动换算四柱、起运年龄与十年大运（基于专业历法库精确计算节气）。
 3. **AI 深度批断**: 生成性格、事业、财富、婚姻、健康、六亲及发展风水等多维度报告。
 4. **发展风水**: 提供方位建议、地理环境选择及开运布局。
-5. **内置模型**: 配置一次模型接口即可一键直连 AI 生成，无需复制粘贴。
+5. **服务端密钥托管**: 模型 API Key 由服务端环境变量保管，访客开箱即用，不接触任何密钥。
+6. **后台管理**: 自带管理页（`/#admin`），可查看每位访客提交的生辰信息与生成的完整结果。
 
 ---
 
 ## 📝 使用方法
 
 1. **填写生辰信息** - 输入出生年月日时（可选出生地），自动排定四柱与大运
-2. **一键生成** - 内置模型直连 AI，自动完成排盘与分析
+2. **一键生成** - 服务端调用内置模型完成排盘分析
 3. **查看 K 线** - 生成完整的人生 K 线图和分析报告
 
 ---
 
-## 🚀 一键部署
+## 🚀 部署与运行
 
-### Vercel 部署（推荐）
+项目为「React 前端 + Node 后端」一体结构，需部署到支持 Node.js 的平台（Render / Railway / VPS 等）。
 
-点击下方按钮一键部署到 Vercel：
+### 环境变量（服务端保管，参考 .env.example）
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/YOUR_USERNAME/lifekline)
+| 变量 | 必填 | 说明 |
+|------|------|------|
+| `MODEL_API_KEY` | 推荐 | 模型 API Key。**不配置时接口自动返回演示数据**，方便部署前后联调 |
+| `MODEL_BASE_URL` | 否 | OpenAI 兼容接口地址，默认 `https://max.openai365.top/v1` |
+| `MODEL_NAME` | 否 | 模型名称，默认 `gemini-3-pro-preview` |
+| `ADMIN_TOKEN` | 推荐 | 后台管理口令，访问 `/#admin` 时需要；不配置则后台关闭 |
+| `PORT` | 否 | 服务端口，默认 `8787` |
 
-### 本地运行
+### 本地开发
 
 ```bash
-# 安装依赖
-npm install
-
-# 启动开发服务器
-npm run dev
-
-# 构建生产版本
-npm run build
+npm install          # 安装依赖
+npm run dev          # 前端开发服务器（http://localhost:5173，/api 自动代理到后端）
+npm run dev:server   # 另开终端：后端 API（http://localhost:8787，支持热重载）
 ```
+
+### 生产部署
+
+```bash
+npm install && npm run build   # 构建前端到 dist/
+cp .env.example .env           # 配置环境变量（或直接在平台后台配置）
+npm start                      # 启动服务：托管前端 + API + 后台
+```
+
+访问 `http://你的域名` 使用排盘，访问 `http://你的域名/#admin` 进入后台管理。
+
+访客数据存储在服务器的 `data/submissions.db`（SQLite，Node 内置驱动，零外部数据库依赖）；如需持久化，请确保部署平台挂载持久磁盘。
 
 ---
 
@@ -53,6 +65,7 @@ npm run build
 - **UI 样式**: TailwindCSS
 - **图表库**: Recharts
 - **历法排盘**: lunar-javascript（四柱、节气、起运、大运精确计算）
+- **后端**: Node.js + Express + node:sqlite（内置 SQLite，零外部依赖）
 - **AI 支持**: 任意 OpenAI 兼容接口（GPT、Claude、Gemini 等）
 
 ---

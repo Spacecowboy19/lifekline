@@ -29,13 +29,13 @@
 
 ## 1. 项目概述
 
-**人生 K 线** 是一个纯前端单页应用（SPA），将传统八字命理与金融 K 线图可视化结合：用户只需输入出生年月日时（可选出生地），应用先由内置历法库自动排定四柱、起运年龄与十年大运，再借助 AI 大模型（任意兼容 OpenAI Chat Completions 协议的接口）生成 1–100 岁的人生运势数据，以股票 K 线图的形式渲染「吉运（涨，绿色）/ 凶运（跌，红色）」，同时输出性格、事业、财富、婚姻、健康、六亲、发展风水等多维度带评分的分析报告。
+**人生 K 线** 是一个「React 前端 + Node 后端」的全栈应用，将传统八字命理与金融 K 线图可视化结合：用户只需输入出生年月日时（可选出生地），服务端自动排定四柱、起运年龄与十年大运，再调用 AI 大模型（任意兼容 OpenAI Chat Completions 协议的接口）生成 1–100 岁的人生运势数据，前端以股票 K 线图的形式渲染「吉运（涨，绿色）/ 凶运（跌，红色）」，同时输出性格、事业、财富、婚姻、健康、六亲、发展风水等多维度带评分的分析报告。每次提交与生成的结果都会入库，站长可在后台管理页查看。
 
 **核心特点：**
 
-- 无后端：纯静态前端，可部署至 Vercel 等静态托管平台。
+- **服务端密钥托管**：模型 API Key 只存在于服务端环境变量（`.env` / 平台配置），浏览器与访客完全不接触密钥；未配置 Key 时接口自动返回演示数据，便于联调。
 - **自动排盘**：基于 `lunar-javascript` 精确处理节气换算四柱、起运虚岁与大运顺逆序列，用户无需任何命理知识。
-- **内置模型直连**：表单中配置 OpenAI 兼容接口（Base URL / Key / 模型名），提交后前端直接请求模型生成结果；`apiKey` 填 `demo` 可进入本地演示模式。
+- **后台管理**：`/#admin` + `ADMIN_TOKEN` 口令鉴权，可查看/删除每次提交的生辰、排盘与完整结果，数据存于内置 SQLite（`node:sqlite`，零外部数据库依赖）。
 - 支持 JSON 文件导入/导出、保存 PDF（打印）、导出离线 HTML 报告。
 
 ---
@@ -50,8 +50,10 @@
 | 样式 | TailwindCSS | ^3.4.3（运行时亦通过 CDN 加载） | 原子化 CSS |
 | 图表 | Recharts | ^2.12.7 | K 线图渲染（ComposedChart + 自定义蜡烛 Shape） |
 | 图标 | lucide-react | ^0.561.0 | UI 图标 |
-| 历法 | lunar-javascript | ^1.x | 四柱、节气、起运、大运精确排盘 |
-| 部署 | Vercel | — | 静态托管（vercel.json 配置） |
+| 历法 | lunar-javascript | ^1.x | 四柱、节气、起运、大运精确排盘（前后端共用逻辑） |
+| 后端 | Node.js + Express | ^4.19 | API 服务、密钥托管、静态托管 |
+| 存储 | node:sqlite | Node 内置 | 提交记录持久化（submissions.db） |
+| 部署 | Node 托管平台 | — | Render / Railway / VPS（需持久磁盘保存 data/） |
 
 > 注意：`index.html` 中保留了一个通过 esm.sh CDN 加载依赖的 importmap（含 `@google/genai`），但正式构建由 Vite 处理本地依赖，importmap 主要在无构建直接打开页面时兜底。
 
@@ -59,37 +61,35 @@
 
 ## 3. 整体架构
 
-应用为**单层前端架构**，无路由、无全局状态库，状态集中在根组件 `App` 中，通过 props 向下传递、回调向上传递。
+应用为**前后端分离的一体结构**：前端是无路由 SPA（`#admin` hash 进入后台），状态集中在根组件 `App`；后端是单进程 Express 服务，负责排盘、密钥保管、模型调用、记录入库与静态托管。
 
 ```
+┌─────────────────────────── 浏览器 ───────────────────────────┐
+│  ① 访客：填生辰(BaziForm) 提交 / 导入 JSON 文件               │
+│  ② 站长：/#admin 输入口令 → AdminPanel 查看提交记录与结果      │
+└───────────────────────────┬──────────────────────────────────┘
+                            ▼ fetch
 ┌────────────────────────────────────────────────────────────┐
-│                        用户层                               │
-│      ① 填表单(BaziForm) 提交           ② 导入 JSON 文件      │
-└───────────────────────────┬────────────────────────────────┘
-                            ▼
-┌────────────────────────────────────────────────────────────┐
-│                    App.tsx（状态中心）                       │
-│  state: result / isLoading / error / userName               │
-│  能力: 提交生成 / 导入 / 导出JSON / 打印PDF / 导出HTML        │
-└──────┬──────────────────────────────┬──────────────────────┘
-       ▼                              ▼
+│                 server/index.js（Express）                   │
+│  POST /api/analyze        排盘(服务端重算) → 调模型 → 入库     │
+│  GET  /api/admin/submissions      (Bearer ADMIN_TOKEN)      │
+│  GET  /api/admin/submissions/:id  (含完整结果)               │
+│  DELETE /api/admin/submissions/:id                          │
+│  静态托管 dist/ + SPA 兜底                                   │
+└──────┬───────────────────────────────┬─────────────────────┘
+       ▼                               ▼
 ┌──────────────────┐        ┌──────────────────────────────┐
-│ LifeKLineChart   │        │ AnalysisResult               │
-│ (Recharts K线图)  │        │ (多维度带评分报告卡片)          │
+│ OpenAI 兼容模型接口 │        │ SQLite (node:sqlite)          │
+│ (密钥在 env)      │        │ data/submissions.db           │
 └──────────────────┘        └──────────────────────────────┘
-                            ▲
-┌────────────────────────────────────────────────────────────┐
-│ 数据获取：geminiService.generateLifeAnalysis                │
-│  直接 fetch OpenAI 兼容 /chat/completions 接口               │
-│  （apiKey='demo' 时返回本地 mock-data.json）                 │
-└────────────────────────────────────────────────────────────┘
 ```
 
 **设计要点：**
 
-- **AI 输出即数据契约**：应用不自己算命，所有命理逻辑通过 `constants.ts` 中的系统提示词（`BAZI_SYSTEM_INSTRUCTION`）约束 AI 输出固定 JSON Schema（`chartPoints` + 各维度分析），前端只负责解析、校验与渲染。
-- **单一数据源**：`LifeDestinyResult` 是唯一的结果类型，所有展示组件都是它的纯渲染函数。
-- **JSON 提取容错**：geminiService 与 App 文件导入均实现了「从 markdown 代码块或任意文本中提取 JSON」的容错解析逻辑。
+- **密钥不出服务端**：`MODEL_API_KEY` 只被 `server/index.js` 读取；前端 `geminiService` 仅调用同源 `/api/analyze`。
+- **服务端重排盘**：四柱与大运不信任前端传入，由 `server/bazi.js` 依据生辰重新计算后写入提示词与数据库。
+- **AI 输出即数据契约**：`server/prompt.js` 中的系统提示词约束 AI 输出固定 JSON Schema，前后端只负责解析、校验与渲染。
+- **每次提交留痕**：成功（ok）、演示（demo）、失败（error 含错误信息）均入库，便于后台审计。
 
 ---
 
@@ -99,26 +99,30 @@
 /workspace
 ├── index.html              # HTML 入口（CDN Tailwind、字体、打印样式、importmap）
 ├── index.tsx               # React 挂载入口
-├── App.tsx                 # 根组件：状态管理、导入导出、结果页编排
+├── App.tsx                 # 根组件：状态管理、导入导出、结果页编排、#admin hash 路由
 ├── types.ts                # 核心 TypeScript 类型定义
-├── constants.ts            # AI 系统提示词 + API 状态开关
-├── vite.config.ts          # Vite 配置（env 注入 API_KEY）
+├── vite.config.ts          # Vite 配置（/api 开发代理 → :8787）
 ├── tsconfig.json           # TS 配置（strict、ES2020、react-jsx）
-├── vercel.json             # Vercel 部署配置
+├── .env.example            # 服务端环境变量模板（MODEL_API_KEY / ADMIN_TOKEN 等）
 ├── package.json
-├── mock-data.json          # 演示模式（apiKey='demo'）用的预生成数据
-├── test.json               # 测试用示例数据
+├── mock-data.json          # 未配置模型 Key 时的演示兜底数据
+├── test.json               # 测试用示例数据（验证 JSON 文件导入）
 ├── assets/
 │   ├── 1.png               # README 预览图
 │   └── 2.png
 ├── components/
 │   ├── BaziForm.tsx        # 生辰输入表单 + 实时命盘预览（主流程入口）
 │   ├── LifeKLineChart.tsx  # K 线图（自定义蜡烛形状、大运参考线、峰值标记）
-│   └── AnalysisResult.tsx  # 分析报告（八字柱、总评、8 张维度卡片、评分条）
+│   ├── AnalysisResult.tsx  # 分析报告（八字柱、总评、8 张维度卡片、评分条）
+│   └── AdminPanel.tsx      # 后台管理（口令登录、记录列表、详情、删除、下载）
 ├── services/
-│   └── geminiService.ts    # AI 请求服务：排盘 → 构造提示词 → 调用接口 → 解析
-└── utils/
-    └── bazi.ts             # 排盘计算：四柱、生肖、起运、大运序列、时辰换算
+│   └── geminiService.ts    # 前端 API 客户端：POST /api/analyze → 规范化结果
+├── utils/
+│   └── bazi.ts             # 前端排盘（表单实时预览用）：四柱、起运、大运、时辰
+└── server/
+    ├── index.js            # Express 服务：/api/analyze、/api/admin/*、静态托管、SQLite
+    ├── bazi.js             # 服务端排盘（与前端同逻辑，不信任客户端传入）
+    └── prompt.js           # 系统提示词 + 用户提示词构造 + JSON 容错提取
 ```
 
 ---
@@ -137,7 +141,7 @@
 
 ### 5.2 根组件 App
 
-**[App.tsx](file:///workspace/App.tsx)** — 应用状态中心与页面编排者。
+**[App.tsx](file:///workspace/App.tsx)** — 应用状态中心与页面编排者。顶部先做 hash 路由判断：`location.hash === '#admin'` 时直接渲染 `<AdminPanel />`（后台管理），否则进入访客流程。
 
 **State：**
 
@@ -166,11 +170,11 @@
 
 #### 5.3.1 [BaziForm.tsx](file:///workspace/components/BaziForm.tsx) — 生辰输入表单（主流程）
 
-收集 `UserInput`（姓名、性别、出生日期（阳历 date input）、出生时间（time input，可勾选「时辰不详」按午时计）、出生地（可选，真太阳时参考）+ 模型接口配置：模型名、Base URL、Key），提交前校验日期与接口必填项。
+收集 `UserInput`（姓名、性别、出生日期（阳历 date input）、出生时间（time input，可勾选「时辰不详」按午时计）、出生地（可选，真太阳时参考））。访客无需配置任何接口——模型密钥由服务端托管。
 
 - **实时命盘预览**（`preview`，`useMemo`）：日期时间填完整即调用 `computeBazi` 自动排盘，展示四柱、农历日期、生肖、起运虚岁、首步大运与排向（顺/逆行），让用户在提交前确认命盘。
 - **时辰换算**（`hourBranch`，`useMemo`）：所选时间实时显示对应时辰（如 08:30 → 辰时）。
-- 默认值：`modelName='gemini-3-pro-preview'`、`apiBaseUrl='https://max.openai365.top/v1'`；`apiKey` 填 `demo` 可走本地演示模式。加载态显示「大师推演中」。
+- 提交前校验出生日期与时间必填；加载态显示「大师推演中」。
 
 #### 5.3.2 [LifeKLineChart.tsx](file:///workspace/components/LifeKLineChart.tsx) — K 线图
 
@@ -188,23 +192,45 @@
 - **`Card`**：通用维度卡片。内置内容清洗逻辑——支持 React 元素直出；字符串去除 `**` markdown 粗体；数组/对象兜底 stringify。
 - 主体结构：四柱展示条（黑底金字）→ 命理总评（渐变卡片）→ 3 列网格卡片：性格、事业、发展风水、财富、婚姻、健康、六亲 + 静态「评分讲解」卡（0-2 极差 … 9-10 极好）。
 
+#### 5.3.4 [AdminPanel.tsx](file:///workspace/components/AdminPanel.tsx) — 后台管理（`/#admin`）
+
+站长专用页面，三种视图由内部状态切换：
+
+- **登录视图**：输入管理口令（`ADMIN_TOKEN`），存入 `sessionStorage`；401 时自动清除并退回登录。
+- **列表视图**：`GET /api/admin/submissions` 拉取最近 500 条，表格展示提交时间/姓名/性别/生辰/四柱/状态（成功/演示/失败）/IP，支持刷新、查看详情、删除（`DELETE`）。
+- **详情视图**：`GET /api/admin/submissions/:id` 展示完整记录——基本信息、四柱、大运序列、8 个维度分析文本与评分、错误信息（若有），并可将完整结果下载为 JSON。
+
 ### 5.4 服务层 services/
 
-#### [geminiService.ts](file:///workspace/services/geminiService.ts) — AI 请求服务
+#### [geminiService.ts](file:///workspace/services/geminiService.ts) — 前端 API 客户端
 
-导出唯一公开函数 `generateLifeAnalysis(input: UserInput): Promise<LifeDestinyResult>`：
+导出唯一公开函数 `generateLifeAnalysis(input: UserInput): Promise<LifeDestinyResult>`：POST 同源 `/api/analyze`，非 2xx 时抛出服务端返回的错误信息；成功时校验 `chartPoints` 并按默认值补全 8 个维度字段后返回。前端不接触任何模型密钥与提示词。
 
-1. **清洗配置**：trim API Key / Base URL（去除尾部 `/`），模型名缺省为 `gemini-3-pro-preview`。
-2. **自动排盘**：调用 `computeBazi(input.birthDate, input.birthTime, input.gender)` 得到四柱、生肖、农历、起运虚岁与完整大运序列。
-3. **演示模式短路**：`apiKey === 'demo'` 时 fetch 本地 `/mock-data.json` 直接返回（bazi 字段使用实际排定的四柱）。
-4. **参数校验**：空 Key/Base URL 报错；Key 含非 ASCII 字符（中文/emoji）提前报友好错误。
-5. **构造 userPrompt**：把排定的四柱与**完整大运序列表**（童限 + 每步大运的虚岁区间与年份区间）直接写入提示词，模型只需填充 `chartPoints`，不再自行推算序列，杜绝大运排错。
-6. **发起请求**：POST `${baseUrl}/chat/completions`（OpenAI 兼容协议），system 为 `BAZI_SYSTEM_INSTRUCTION`，`temperature: 0.7`、`max_tokens: 30000`。
-7. **解析响应**：从 `choices[0].message.content` 中提取 JSON（代码块或首尾大括号），校验 `chartPoints`，默认值补全所有分析字段后返回（bazi 缺省时回退到实际排定的四柱）。
+### 5.5 后端 server/
 
-### 5.5 排盘计算 utils/
+#### [index.js](file:///workspace/server/index.js) — Express 服务
 
-#### [bazi.ts](file:///workspace/utils/bazi.ts) — 历法排盘模块
+- 启动时通过 `process.loadEnvFile` 加载 `.env`（Node 20.6+ 内置），读取 `MODEL_API_KEY` / `MODEL_BASE_URL` / `MODEL_NAME` / `ADMIN_TOKEN` / `PORT`。
+- 初始化 `node:sqlite`（Node 内置，零外部依赖），自动创建 `data/submissions.db` 与 `submissions` 表。
+- **`POST /api/analyze`**：校验入参 → `server/bazi.js` 重新排盘 → 未配置 `MODEL_API_KEY` 时返回 `mock-data.json` 演示兜底（bazi 替换为实际排定四柱）；否则调用 OpenAI 兼容接口（`server/prompt.js` 构造提示词、`extractJson` 容错解析）→ 无论成功/失败均入库（status: ok/demo/error）→ 返回结果与 `_meta`。
+- **`GET /api/admin/submissions`**（Bearer 口令）：最近 500 条列表（不含完整结果）。
+- **`GET /api/admin/submissions/:id`**：单条完整记录（含 result JSON）。
+- **`DELETE /api/admin/submissions/:id`**：删除记录。未配置 `ADMIN_TOKEN` 时管理接口返回 503。
+- 生产模式托管 `dist/` 静态文件，GET 非 `/api/` 请求兜底返回 `index.html`。
+
+#### [bazi.js](file:///workspace/server/bazi.js) — 服务端排盘
+
+与前端 `utils/bazi.ts` 同逻辑的 JS 版本（`computeBazi`）：服务端不信任客户端排盘结果，统一在服务端计算后写入提示词与数据库。
+
+#### [prompt.js](file:///workspace/server/prompt.js) — 提示词模块
+
+- `SYSTEM_INSTRUCTION`：系统提示词，约束 AI 输出固定 JSON Schema（`chartPoints` 共 100 条）、0-10 评分、reason 限 20-30 字、K 线必须有波动。
+- `buildUserPrompt(input, bazi)`：把排定的四柱与完整大运序列表（童限 + 每步大运的虚岁/年份区间）写入提示词，模型只填充内容，不自行推算序列。
+- `extractJson(content)`：从 markdown 代码块或任意文本中提取 JSON。
+
+### 5.6 排盘计算 utils/
+
+#### [bazi.ts](file:///workspace/utils/bazi.ts) — 历法排盘模块（前端预览用）
 
 基于 `lunar-javascript`（精确处理节气）：
 
@@ -214,26 +240,21 @@
 
 返回的 `BaziInfo`：`{ pillars, zodiac, lunarDate, birthYear, startAge, direction, daYunList }`，其中 `DaYunItem = { ganZhi, startAge, endAge, startYear, endYear }`。
 
-### 5.6 类型与常量
+### 5.7 类型定义
 
 #### [types.ts](file:///workspace/types.ts)
 
 | 类型 | 说明 |
 |------|------|
 | `Gender` (enum) | `Male` / `Female` |
-| `UserInput` | 表单输入：姓名、性别、出生日期（阳历 birthDate）、出生时间（birthTime）、出生地（可选 birthPlace）+ API 三要素（modelName/apiBaseUrl/apiKey） |
+| `UserInput` | 表单输入：姓名、性别、出生日期（阳历 birthDate）、出生时间（birthTime）、出生地（可选 birthPlace） |
 | `KLinePoint` | 单年数据：age、year、ganZhi（流年）、daYun（大运）、open/close/high/low/score、reason（流年详批） |
 | `AnalysisData` | 报告数据：bazi 四柱数组 + 8 个维度（summary/personality/industry/fengShui/wealth/marriage/health/family）各自文本+评分 |
 | `LifeDestinyResult` | 顶层结果：`{ chartData: KLinePoint[], analysis: AnalysisData }` |
 
-#### [constants.ts](file:///workspace/constants.ts)
+### 5.8 数据文件
 
-- `BAZI_SYSTEM_INSTRUCTION`：核心系统提示词。约束 AI 扮演八字命理大师，定义输出 JSON Schema（含 `chartPoints` 共 100 条）、评分 0-10、reason 限 20-30 字、K 线必须有波动（禁止平滑直线）、大运顺逆规则。
-- `API_STATUS: number`：服务状态开关（1 正常 / 0 维护）。
-
-### 5.7 数据文件
-
-- **[mock-data.json](file:///workspace/mock-data.json)** — 演示模式的预生成完整结果（bazi、各维度分析、100 条 chartPoints），通过 `apiKey='demo'` 触发。
+- **[mock-data.json](file:///workspace/mock-data.json)** — 未配置 `MODEL_API_KEY` 时的演示兜底数据（bazi、各维度分析、100 条 chartPoints），由服务端 `/api/analyze` 返回。
 - **[test.json](file:///workspace/test.json)** — 同结构的测试样本数据，可用于验证 JSON 文件导入流程。
 
 两者结构即应用的标准数据契约：顶层为分析字段平铺 + `chartPoints` 数组（注意与运行时类型 `LifeDestinyResult` 的 `chartData` 命名不同，转换在各解析处完成）。
@@ -266,16 +287,19 @@ LifeDestinyResult
 
 | 函数 | 位置 | 职责 |
 |------|------|------|
-| `generateLifeAnalysis` | services/geminiService.ts:17 | 主服务：校验输入 → 构造提示词 → 调用 OpenAI 兼容接口 → 解析为 `LifeDestinyResult` |
-| `getStemPolarity` | services/geminiService.ts:6 | 判断天干阴阳（甲丙戊庚壬为阳，乙丁己辛癸为阴） |
-| `handleFormSubmit` | App.tsx:15 | 主流程：直连模型生成结果，管理加载态与错误 |
-| `handleExportJson` | App.tsx:33 | 导出标准 Schema JSON 文件 |
-| `handleImportJsonFile` | App.tsx:73 | 从本地文件导入 JSON（校验 + 默认值补全） |
-| `handleSaveHtml` | App.tsx:129 | 抓取图表 SVG + 分析 HTML + 生成详批表，导出离线报告网页 |
-| `peakYearItem` (useMemo) | App.tsx:267 | 计算全局 `high` 最大的「人生巅峰年份」 |
-| `computeBazi` | utils/bazi.ts:39 | 阳历生辰 → 四柱/生肖/农历/起运/大运序列（补足至 100 岁） |
+| `generateLifeAnalysis` | services/geminiService.ts:7 | 前端 API 客户端：POST /api/analyze → 规范化结果 |
+| `handleFormSubmit` | App.tsx:21 | 主流程：提交生辰 → 展示结果，管理加载态与错误 |
+| `handleExportJson` | App.tsx:39 | 导出标准 Schema JSON 文件 |
+| `handleImportJsonFile` | App.tsx:79 | 从本地文件导入 JSON（校验 + 默认值补全） |
+| `handleSaveHtml` | App.tsx:135 | 抓取图表 SVG + 分析 HTML + 生成详批表，导出离线报告网页 |
+| `peakYearItem` (useMemo) | App.tsx:273 | 计算全局 `high` 最大的「人生巅峰年份」 |
+| `computeBazi` | utils/bazi.ts:39 / server/bazi.js:23 | 阳历生辰 → 四柱/生肖/农历/起运/大运序列（前后端同逻辑） |
 | `getHourBranch` | utils/bazi.ts:37 | 小时 → 时辰地支 |
-| `preview` (useMemo) | components/BaziForm.tsx:34 | 表单内实时命盘预览 |
+| `buildUserPrompt` | server/prompt.js:56 | 构造含已排定四柱与大运序列的用户提示词 |
+| `extractJson` | server/prompt.js:105 | 从模型输出中容错提取 JSON |
+| `POST /api/analyze` | server/index.js:57 | 排盘 → 调模型（或演示兜底）→ 入库 → 返回 |
+| `requireAdmin` | server/index.js:132 | 管理接口鉴权中间件（Bearer ADMIN_TOKEN） |
+| `preview` (useMemo) | components/BaziForm.tsx:33 | 表单内实时命盘预览 |
 | `CandleShape` | components/LifeKLineChart.tsx:73 | 自定义蜡烛图形（影线+实体，最小实体高 2px） |
 | `CustomTooltip` | components/LifeKLineChart.tsx:21 | 悬停详情卡（四价+大运+详批） |
 | `PeakLabel` | components/LifeKLineChart.tsx:118 | 全局最高点红星标记 |
@@ -286,28 +310,38 @@ LifeDestinyResult
 
 ## 8. 核心业务流程
 
-### 8.1 主流程（内置模型直连，BaziForm + geminiService）
+### 8.1 主流程（访客排盘生成）
 
 ```
-用户填生辰(日期/时间/出生地)+接口配置 ──► handleFormSubmit
-    ──► generateLifeAnalysis
-        ──► computeBazi 自动排盘（四柱/起运/大运序列）
-        ──► (apiKey='demo') ? 返回 mock-data.json
-        ──► 否则 POST {baseUrl}/chat/completions
-             ├─ system: BAZI_SYSTEM_INSTRUCTION
-             └─ user: 含已排定四柱与完整大运序列的提示词
-    ──► 提取 JSON → 校验 chartPoints → 补默认值
-    ──► App.result ──► K线图 + 分析报告
+用户填生辰(日期/时间/出生地) ──► handleFormSubmit
+    ──► geminiService POST /api/analyze
+        ──► server/bazi.js 重新排盘（四柱/起运/大运序列）
+        ──► 未配置 MODEL_API_KEY ? 返回 mock-data.json（演示兜底）
+        ──► 否则 POST {MODEL_BASE_URL}/chat/completions（密钥在服务端 env）
+             ├─ system: SYSTEM_INSTRUCTION
+             └─ user: buildUserPrompt（含已排定四柱与完整大运序列）
+        ──► extractJson → 校验 chartPoints
+        ──► 入库 submissions（status: ok/demo/error）
+    ──► 前端规范化 → App.result ──► K线图 + 分析报告
 ```
 
-### 8.2 JSON 文件导入（免模型备用通道）
+### 8.2 后台管理流程（站长）
+
+```
+访问 /#admin ──► 输入 ADMIN_TOKEN（存 sessionStorage）
+    ──► GET /api/admin/submissions（Bearer 口令）──► 列表（最近500条）
+    ──► 查看 ──► GET /api/admin/submissions/:id ──► 详情+完整结果，可下载 JSON
+    ──► 删除 ──► DELETE /api/admin/submissions/:id
+```
+
+### 8.3 JSON 文件导入（访客备用通道）
 
 ```
 选择本地 JSON 文件 ──► FileReader 读取 ──► 校验 chartPoints
-    ──► 补默认值 ──► App.result ──► K线图 + 分析报告
+    ──► 补默认值 ──► App.result ──► K线图 + 分析报告（不入库）
 ```
 
-### 8.3 导出链路
+### 8.4 导出链路
 
 - **导出 JSON**：`LifeDestinyResult` → 平铺 Schema → Blob 下载。
 - **保存 PDF**：`window.print()` + `@media print` 样式（隐藏交互元素，显示打印专用的流年详批全表）。
@@ -323,16 +357,19 @@ index.tsx
         ├── components/LifeKLineChart.tsx ──► recharts, types.ts (KLinePoint)
         ├── components/AnalysisResult.tsx ──► lucide-react, types.ts (AnalysisData)
         ├── components/BaziForm.tsx ──► types.ts, utils/bazi.ts, lucide-react
-        ├── services/geminiService.ts ──► types.ts, constants.ts, utils/bazi.ts, mock-data.json(fetch)
+        ├── components/AdminPanel.tsx ──► fetch /api/admin/*, lucide-react
+        ├── services/geminiService.ts ──► types.ts, fetch /api/analyze
         ├── types.ts (LifeDestinyResult, UserInput)
         └── lucide-react
 
 utils/bazi.ts ──► lunar-javascript, types.ts (Gender)
-vite.config.ts ──► env: API_KEY / VITE_API_KEY → process.env.API_KEY (define 注入)
+server/index.js ──► express, node:sqlite, lunar-javascript, server/bazi.js, server/prompt.js
+vite.config.ts ──► dev 代理 /api → http://localhost:8787
 ```
 
-- 外部运行时依赖：`react`、`react-dom`、`recharts`、`lucide-react`、`lunar-javascript`。
-- 外部服务依赖：任意 OpenAI Chat Completions 兼容接口（表单中配置；`apiKey='demo'` 时不依赖外部服务）。
+- 前端运行时依赖：`react`、`react-dom`、`recharts`、`lucide-react`、`lunar-javascript`。
+- 后端运行时依赖：`express`、`lunar-javascript`（`node:sqlite` 为 Node 内置模块，需 Node 22.5+，推荐 24）。
+- 外部服务依赖：任意 OpenAI Chat Completions 兼容接口（服务端 env 配置；未配置时演示兜底，不依赖外部服务）。
 
 ---
 
@@ -342,26 +379,26 @@ vite.config.ts ──► env: API_KEY / VITE_API_KEY → process.env.API_KEY (de
 # 安装依赖
 npm install
 
-# 开发服务器（Vite，默认 http://localhost:5173）
-npm run dev
+# 本地开发（两个进程）
+npm run dev          # 前端 http://localhost:5173（/api 代理到 :8787）
+npm run dev:server   # 后端 http://localhost:8787（--watch 热重载）
 
-# 生产构建（输出 dist/）
-npm run build
-
-# 本地预览构建产物
-npm run preview
+# 生产
+npm run build        # 构建前端到 dist/
+npm start            # 启动一体化服务（静态托管 + API + 后台）
 ```
 
-**环境变量（可选，直连模式用）**：`vite.config.ts` 读取 `API_KEY` 或 `VITE_API_KEY` 并通过 `define` 注入为 `process.env.API_KEY`；不过当前版本主要由用户在表单中直接输入 API Key，或输入 `demo` 使用本地演示数据（`mock-data.json`）。
+**环境变量（服务端保管，参考 [.env.example](file:///workspace/.env.example)）**：`MODEL_API_KEY`（未配置时演示兜底）、`MODEL_BASE_URL`、`MODEL_NAME`、`ADMIN_TOKEN`（后台口令）、`PORT`（默认 8787）。`.env` 与 `data/` 已加入 `.gitignore`。
 
-**快速体验**：在首页选择「直接导入 JSON 文件」，加载仓库根目录的 [test.json](file:///workspace/test.json) 即可立即看到完整效果。
+**快速体验**：不配任何环境变量直接 `npm start`，接口自动返回演示数据；或在首页选择「直接导入 JSON 文件」，加载仓库根目录的 [test.json](file:///workspace/test.json)。
 
 ---
 
 ## 11. 部署方式
 
-- **Vercel（推荐）**：[vercel.json](file:///workspace/vercel.json) 已配置 `framework: vite`、`buildCommand: npm run build`、`outputDirectory: dist`，导入仓库即可一键部署。
-- **任意静态托管**：`npm run build` 后将 `dist/` 上传即可。`vite.config.ts` 中 `base: './'` 保证相对路径资源加载，可部署到子路径。
+- **Node 托管平台（Render / Railway / VPS）**：构建命令 `npm install && npm run build`，启动命令 `npm start`，在平台后台配置环境变量。
+- **数据持久化**：访客记录存储在 `data/submissions.db`，需为服务挂载持久磁盘，否则实例重启/重建后数据丢失。
+- **不再适用纯静态托管**（Vercel Static / GitHub Pages）：`/api` 由 Node 后端提供。
 
 ---
 
@@ -371,4 +408,5 @@ npm run preview
 2. **两套数据命名**：AI/文件数据使用 `chartPoints`，运行时类型使用 `chartData`，解析入口（geminiService / App 文件导入）各自完成转换，修改 Schema 时需同步多处。
 3. **排盘精度**：四柱与节气由 `lunar-javascript` 精确计算；「时辰不详」按午时 12:00 排盘，时柱可能不准（报告仅作参考）。大运序列由库计算后按六十甲子自动补足到 100 岁。
 4. **打印依赖 DOM 抓取**：「保存网页」功能直接抓取 `.recharts-surface` SVG 与 `#analysis-result-container`，若图表库升级导致 class 名变化需同步调整。
-5. **免责声明**：项目仅供娱乐与文化研究，页脚与导出报告均包含提示。
+5. **后台安全**：`ADMIN_TOKEN` 以明文 Bearer 比对，仅适合个人站长小规模使用；生产部署务必配置强口令并启用 HTTPS。口令存于 `sessionStorage`，关闭标签页即失效。
+6. **免责声明**：项目仅供娱乐与文化研究，页脚与导出报告均包含提示。

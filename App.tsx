@@ -3,11 +3,16 @@ import React, { useState, useMemo } from 'react';
 import LifeKLineChart from './components/LifeKLineChart';
 import AnalysisResult from './components/AnalysisResult';
 import BaziForm from './components/BaziForm';
+import AdminPanel from './components/AdminPanel';
 import { generateLifeAnalysis } from './services/geminiService';
 import { LifeDestinyResult, UserInput } from './types';
 import { AlertCircle, Download, Printer, Trophy, FileDown, FileUp, ScrollText, Compass, LineChart } from 'lucide-react';
 
 const App: React.FC = () => {
+  // 简易 hash 路由：/#admin 进入后台管理
+  if (window.location.hash === '#admin') {
+    return <AdminPanel />;
+  }
   const [result, setResult] = useState<LifeDestinyResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -467,7 +472,7 @@ const App: React.FC = () => {
       <footer className="w-full bg-stone-900 text-stone-400 py-8 mt-auto no-print">
         <div className="max-w-7xl mx-auto px-4 text-center text-sm">
           <p className="font-serif-sc tracking-[0.3em] text-stone-500 mb-2">人生K线</p>
-          <p>&copy; {new Date().getFullYear()} 仅供娱乐与文化研究，请勿迷信</p>
+          <p>&copy; {new Date().getFullYear()} 仅供娱乐与文化研究，请勿迷信 · <a href="#admin" className="hover:text-stone-200 underline underline-offset-2">管理后台</a></p>
         </div>
       </footer>
     </div>
