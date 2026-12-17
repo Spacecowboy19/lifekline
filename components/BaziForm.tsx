@@ -1,88 +1,97 @@
-
 import React, { useState, useMemo } from 'react';
 import { UserInput, Gender } from '../types';
-import { Loader2, Sparkles, TrendingUp, Settings } from 'lucide-react';
+import { computeBazi, getHourBranch } from '../utils/bazi';
+import { Loader2, Sparkles, MapPin, Clock, Settings, CalendarDays } from 'lucide-react';
 
 interface BaziFormProps {
   onSubmit: (data: UserInput) => void;
   isLoading: boolean;
 }
 
+const PILLAR_LABELS = ['年柱', '月柱', '日柱', '时柱'];
+
 const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
-  const [formData, setFormData] = useState<UserInput>({
+  const [formData, setFormData] = useState({
     name: '',
     gender: Gender.MALE,
-    birthYear: '',
-    yearPillar: '',
-    monthPillar: '',
-    dayPillar: '',
-    hourPillar: '',
-    startAge: '',
-    firstDaYun: '',
+    birthDate: '',
+    birthTime: '',
+    timeUnknown: false,
+    birthPlace: '',
     modelName: 'gemini-3-pro-preview',
     apiBaseUrl: 'https://max.openai365.top/v1',
     apiKey: '',
   });
 
-  const [formErrors, setFormErrors] = useState<{ modelName?: string, apiBaseUrl?: string, apiKey?: string }>({});
+  const [formErrors, setFormErrors] = useState<{ birthDate?: string, birthTime?: string, modelName?: string, apiBaseUrl?: string, apiKey?: string }>({});
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    // Clear error when user types
-    if (name === 'apiBaseUrl' || name === 'apiKey' || name === 'modelName') {
-      setFormErrors(prev => ({ ...prev, [name]: undefined }));
-    }
+    setFormErrors(prev => ({ ...prev, [name]: undefined }));
   };
+
+  // 实时命盘预览：日期时间填写完整后自动排盘
+  const preview = useMemo(() => {
+    if (!formData.birthDate) return null;
+    const time = formData.timeUnknown ? '12:00' : formData.birthTime;
+    if (!time) return null;
+    try {
+      return computeBazi(formData.birthDate, time, formData.gender);
+    } catch {
+      return null;
+    }
+  }, [formData.birthDate, formData.birthTime, formData.timeUnknown, formData.gender]);
+
+  // 当前所选时间对应的时辰
+  const hourBranch = useMemo(() => {
+    if (formData.timeUnknown) return '午';
+    if (!formData.birthTime) return null;
+    const hour = parseInt(formData.birthTime.split(':')[0]);
+    return Number.isNaN(hour) ? null : getHourBranch(hour);
+  }, [formData.birthTime, formData.timeUnknown]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Validate API Config
-    const errors: { modelName?: string, apiBaseUrl?: string, apiKey?: string } = {};
-    if (!formData.modelName.trim()) {
-      errors.modelName = '请输入模型名称';
-    }
-    if (!formData.apiBaseUrl.trim()) {
-      errors.apiBaseUrl = '请输入 API Base URL';
-    }
-    if (!formData.apiKey.trim()) {
-      errors.apiKey = '请输入 API Key';
-    }
+    const errors: typeof formErrors = {};
+    if (!formData.birthDate) errors.birthDate = '请选择出生日期';
+    if (!formData.timeUnknown && !formData.birthTime) errors.birthTime = '请选择出生时间，或勾选「时辰不详」';
+    if (!formData.modelName.trim()) errors.modelName = '请输入模型名称';
+    if (!formData.apiBaseUrl.trim()) errors.apiBaseUrl = '请输入 API Base URL';
+    if (!formData.apiKey.trim()) errors.apiKey = '请输入 API Key';
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       return;
     }
 
-    onSubmit(formData);
+    onSubmit({
+      name: formData.name,
+      gender: formData.gender,
+      birthDate: formData.birthDate,
+      birthTime: formData.timeUnknown ? '12:00' : formData.birthTime,
+      birthPlace: formData.birthPlace,
+      modelName: formData.modelName,
+      apiBaseUrl: formData.apiBaseUrl,
+      apiKey: formData.apiKey,
+    });
   };
 
-  // Calculate direction for UI feedback
-  const daYunDirectionInfo = useMemo(() => {
-    if (!formData.yearPillar) return '等待输入年柱...';
-
-    const firstChar = formData.yearPillar.trim().charAt(0);
-    const yinStems = ['乙', '丁', '己', '辛', '癸'];
-
-    let isYangYear = true; // default assume Yang if unknown
-    if (yinStems.includes(firstChar)) isYangYear = false;
-
-    let isForward = false;
-    if (formData.gender === Gender.MALE) {
-      isForward = isYangYear; // Male Yang = Forward, Male Yin = Backward
-    } else {
-      isForward = !isYangYear; // Female Yin = Forward, Female Yang = Backward
-    }
-
-    return isForward ? '顺行 (阳男/阴女)' : '逆行 (阴男/阳女)';
-  }, [formData.yearPillar, formData.gender]);
+  const inputClass = (hasError?: string) =>
+    `w-full px-3 py-2.5 border rounded-lg outline-none bg-white transition-all text-stone-800 ${hasError
+      ? 'border-red-400 bg-red-50'
+      : 'border-stone-300 focus:ring-2 focus:ring-amber-700/40 focus:border-amber-700'
+    }`;
 
   return (
-    <div className="w-full max-w-md bg-white p-8 rounded-2xl shadow-xl border border-gray-100">
-      <div className="text-center mb-6">
-        <h2 className="text-3xl font-serif-sc font-bold text-gray-800 mb-2">八字排盘</h2>
-        <p className="text-gray-500 text-sm">请输入四柱与大运信息以生成分析</p>
+    <div className="w-full max-w-lg bg-[#fffdf8] p-8 rounded-2xl shadow-xl shadow-stone-900/10 border border-stone-200">
+      <div className="text-center mb-8">
+        <div className="inline-flex items-center justify-center w-12 h-12 bg-[#9d2235] text-[#f5efe0] rounded-md shadow-md mb-4 font-serif-sc font-bold text-2xl select-none">
+          排
+        </div>
+        <h2 className="text-3xl font-serif-sc font-bold text-stone-900 tracking-widest mb-2">八字排盘</h2>
+        <p className="text-stone-500 text-sm">输入生辰信息，自动换算四柱与大运</p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
@@ -90,25 +99,25 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
         {/* Name & Gender */}
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">姓名 (可选)</label>
+            <label className="block text-sm font-medium text-stone-700 mb-1.5">姓名 <span className="text-stone-400 text-xs">(可选)</span></label>
             <input
               type="text"
               name="name"
               value={formData.name}
               onChange={handleChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+              className={inputClass()}
               placeholder="姓名"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">性别</label>
-            <div className="flex bg-gray-100 rounded-lg p-1">
+            <label className="block text-sm font-medium text-stone-700 mb-1.5">性别</label>
+            <div className="flex bg-stone-100 rounded-lg p-1 border border-stone-200">
               <button
                 type="button"
                 onClick={() => setFormData({ ...formData, gender: Gender.MALE })}
                 className={`flex-1 py-1.5 rounded-md text-xs font-medium transition ${formData.gender === Gender.MALE
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-700'
+                    ? 'bg-stone-900 text-[#e8c96a] shadow-sm'
+                    : 'text-stone-500 hover:text-stone-700'
                   }`}
               >
                 乾造 (男)
@@ -117,8 +126,8 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
                 type="button"
                 onClick={() => setFormData({ ...formData, gender: Gender.FEMALE })}
                 className={`flex-1 py-1.5 rounded-md text-xs font-medium transition ${formData.gender === Gender.FEMALE
-                    ? 'bg-white text-pink-700 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-700'
+                    ? 'bg-stone-900 text-[#e8c96a] shadow-sm'
+                    : 'text-stone-500 hover:text-stone-700'
                   }`}
               >
                 坤造 (女)
@@ -127,161 +136,134 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
           </div>
         </div>
 
-        {/* Four Pillars Manual Input */}
-        <div className="bg-amber-50 p-4 rounded-xl border border-amber-100">
-          <div className="flex items-center gap-2 mb-3 text-amber-800 text-sm font-bold">
-            <Sparkles className="w-4 h-4" />
-            <span>输入四柱干支 (必填)</span>
+        {/* Birth Info */}
+        <div className="bg-amber-50/60 p-4 rounded-xl border border-amber-200/60">
+          <div className="flex items-center gap-2 mb-3 text-amber-900 text-sm font-bold">
+            <CalendarDays className="w-4 h-4" />
+            <span>生辰信息 (必填)</span>
           </div>
 
-          {/* Birth Year Input - Added as requested */}
-          <div className="mb-4">
-            <label className="block text-xs font-bold text-gray-600 mb-1">出生年份 (阳历)</label>
+          <div className="grid grid-cols-2 gap-4 mb-4">
+            <div>
+              <label className="block text-xs font-bold text-stone-600 mb-1">出生日期 (阳历)</label>
+              <input
+                type="date"
+                name="birthDate"
+                required
+                min="1900-01-01"
+                max="2100-12-31"
+                value={formData.birthDate}
+                onChange={handleChange}
+                className={inputClass(formErrors.birthDate)}
+              />
+              {formErrors.birthDate && <p className="text-red-500 text-xs mt-1">{formErrors.birthDate}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-stone-600 mb-1">
+                <Clock className="w-3 h-3 inline mr-1" />
+                出生时间 {hourBranch && <span className="text-amber-800 font-normal">({hourBranch}时)</span>}
+              </label>
+              <input
+                type="time"
+                name="birthTime"
+                disabled={formData.timeUnknown}
+                value={formData.birthTime}
+                onChange={handleChange}
+                className={`${inputClass(formErrors.birthTime)} disabled:bg-stone-100 disabled:text-stone-400`}
+              />
+              {formErrors.birthTime && <p className="text-red-500 text-xs mt-1">{formErrors.birthTime}</p>}
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-stone-500 mb-4 cursor-pointer select-none">
             <input
-              type="number"
-              name="birthYear"
-              required
-              min="1900"
-              max="2100"
-              value={formData.birthYear}
+              type="checkbox"
+              checked={formData.timeUnknown}
+              onChange={(e) => setFormData({ ...formData, timeUnknown: e.target.checked })}
+              className="rounded border-stone-300 text-amber-700 focus:ring-amber-700/40"
+            />
+            出生时辰不详（按午时 12:00 排盘）
+          </label>
+
+          <div>
+            <label className="block text-xs font-bold text-stone-600 mb-1">
+              <MapPin className="w-3 h-3 inline mr-1" />
+              出生地 <span className="font-normal text-stone-400">(可选，用于真太阳时参考)</span>
+            </label>
+            <input
+              type="text"
+              name="birthPlace"
+              value={formData.birthPlace}
               onChange={handleChange}
-              placeholder="如: 1990"
-              className="w-full px-3 py-2 border border-amber-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none bg-white font-bold"
+              placeholder="如: 上海 / 四川成都"
+              className={inputClass()}
             />
           </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">年柱 (Year)</label>
-              <input
-                type="text"
-                name="yearPillar"
-                required
-                value={formData.yearPillar}
-                onChange={handleChange}
-                placeholder="如: 甲子"
-                className="w-full px-3 py-2 border border-amber-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none bg-white text-center font-serif-sc font-bold"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">月柱 (Month)</label>
-              <input
-                type="text"
-                name="monthPillar"
-                required
-                value={formData.monthPillar}
-                onChange={handleChange}
-                placeholder="如: 丙寅"
-                className="w-full px-3 py-2 border border-amber-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none bg-white text-center font-serif-sc font-bold"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">日柱 (Day)</label>
-              <input
-                type="text"
-                name="dayPillar"
-                required
-                value={formData.dayPillar}
-                onChange={handleChange}
-                placeholder="如: 戊辰"
-                className="w-full px-3 py-2 border border-amber-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none bg-white text-center font-serif-sc font-bold"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">时柱 (Hour)</label>
-              <input
-                type="text"
-                name="hourPillar"
-                required
-                value={formData.hourPillar}
-                onChange={handleChange}
-                placeholder="如: 壬戌"
-                className="w-full px-3 py-2 border border-amber-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none bg-white text-center font-serif-sc font-bold"
-              />
-            </div>
-          </div>
         </div>
 
-        {/* Da Yun Manual Input */}
-        <div className="bg-indigo-50 p-4 rounded-xl border border-indigo-100">
-          <div className="flex items-center gap-2 mb-3 text-indigo-800 text-sm font-bold">
-            <TrendingUp className="w-4 h-4" />
-            <span>大运排盘信息 (必填)</span>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">起运年龄 (虚岁)</label>
-              <input
-                type="number"
-                name="startAge"
-                required
-                min="1"
-                max="100"
-                value={formData.startAge}
-                onChange={handleChange}
-                placeholder="如: 3"
-                className="w-full px-3 py-2 border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white text-center font-bold"
-              />
+        {/* Live Bazi Preview */}
+        {preview && (
+          <div className="bg-stone-900 rounded-xl p-5 border border-amber-900/40 shadow-inner">
+            <div className="flex justify-between items-center mb-3">
+              <span className="text-xs font-bold text-[#e8c96a] tracking-widest">命盘预览 · 自动排定</span>
+              <span className="text-[10px] text-stone-400">{preview.lunarDate} · 生肖属{preview.zodiac}</span>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">第一步大运</label>
-              <input
-                type="text"
-                name="firstDaYun"
-                required
-                value={formData.firstDaYun}
-                onChange={handleChange}
-                placeholder="如: 丁卯"
-                className="w-full px-3 py-2 border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white text-center font-serif-sc font-bold"
-              />
+            <div className="grid grid-cols-4 gap-2 mb-3">
+              {preview.pillars.map((pillar, i) => (
+                <div key={i} className="text-center bg-stone-800/60 rounded-lg py-2 border border-stone-700/60">
+                  <div className="text-[10px] text-stone-400 mb-0.5">{PILLAR_LABELS[i]}</div>
+                  <div className="text-lg font-serif-sc font-bold text-[#f5efe0] tracking-widest">{pillar}</div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between text-[11px] text-stone-400">
+              <span>起运：<span className="text-amber-200/90 font-bold">{preview.startAge} 岁（虚岁）</span></span>
+              <span>首步大运：<span className="text-amber-200/90 font-bold">{preview.daYunList[0]?.ganZhi || '-'}</span></span>
+              <span>排向：<span className="text-amber-200/90 font-bold">{preview.direction}</span></span>
             </div>
           </div>
-          <p className="text-xs text-indigo-600/70 mt-2 text-center">
-            当前大运排序规则：
-            <span className="font-bold text-indigo-900">{daYunDirectionInfo}</span>
-          </p>
-        </div>
+        )}
 
         {/* API Configuration Section */}
-        <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
-          <div className="flex items-center gap-2 mb-3 text-gray-700 text-sm font-bold">
+        <div className="bg-stone-50 p-4 rounded-xl border border-stone-200">
+          <div className="flex items-center gap-2 mb-3 text-stone-700 text-sm font-bold">
             <Settings className="w-4 h-4" />
             <span>模型接口设置 (必填)</span>
           </div>
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">使用模型</label>
+              <label className="block text-xs font-bold text-stone-600 mb-1">使用模型</label>
               <input
                 type="text"
                 name="modelName"
                 value={formData.modelName}
                 onChange={handleChange}
                 placeholder="gemini-3-pro-preview"
-                className={`w-full px-3 py-2 border rounded-lg text-xs font-mono outline-none ${formErrors.modelName ? 'border-red-500 bg-red-50' : 'border-gray-300 focus:ring-2 focus:ring-gray-400'}`}
+                className={`${inputClass(formErrors.modelName)} text-xs font-mono`}
               />
               {formErrors.modelName && <p className="text-red-500 text-xs mt-1">{formErrors.modelName}</p>}
             </div>
             <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">API Base URL</label>
+              <label className="block text-xs font-bold text-stone-600 mb-1">API Base URL</label>
               <input
                 type="text"
                 name="apiBaseUrl"
                 value={formData.apiBaseUrl}
                 onChange={handleChange}
                 placeholder="https://max.openai365.top/v1"
-                className={`w-full px-3 py-2 border rounded-lg text-xs font-mono outline-none ${formErrors.apiBaseUrl ? 'border-red-500 bg-red-50' : 'border-gray-300 focus:ring-2 focus:ring-gray-400'}`}
+                className={`${inputClass(formErrors.apiBaseUrl)} text-xs font-mono`}
               />
               {formErrors.apiBaseUrl && <p className="text-red-500 text-xs mt-1">{formErrors.apiBaseUrl}</p>}
             </div>
             <div>
-              <label className="block text-xs font-bold text-gray-600 mb-1">API Key</label>
+              <label className="block text-xs font-bold text-stone-600 mb-1">API Key</label>
               <input
                 type="password"
                 name="apiKey"
                 value={formData.apiKey}
                 onChange={handleChange}
-                placeholder="sk-..."
-                className={`w-full px-3 py-2 border rounded-lg text-xs font-mono outline-none ${formErrors.apiKey ? 'border-red-500 bg-red-50' : 'border-gray-300 focus:ring-2 focus:ring-gray-400'}`}
+                placeholder="sk-... （输入 demo 可离线体验）"
+                className={`${inputClass(formErrors.apiKey)} text-xs font-mono`}
               />
               {formErrors.apiKey && <p className="text-red-500 text-xs mt-1">{formErrors.apiKey}</p>}
             </div>
@@ -291,16 +273,16 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full bg-gradient-to-r from-indigo-900 to-gray-900 hover:from-black hover:to-black text-white font-bold py-3.5 rounded-xl shadow-lg transform transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          className="w-full bg-gradient-to-r from-stone-900 to-stone-800 hover:from-black hover:to-stone-900 text-[#e8c96a] font-bold py-3.5 rounded-xl shadow-lg transform transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 tracking-widest"
         >
           {isLoading ? (
             <>
               <Loader2 className="animate-spin h-5 w-5" />
-              <span>大师推演中(3-5分钟)</span>
+              <span>大师推演中，请稍候…</span>
             </>
           ) : (
             <>
-              <Sparkles className="h-5 w-5 text-amber-300" />
+              <Sparkles className="h-5 w-5" />
               <span>生成人生K线</span>
             </>
           )}

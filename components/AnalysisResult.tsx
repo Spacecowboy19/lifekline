@@ -13,8 +13,8 @@ const ScoreBar = ({ score }: { score: number }) => {
 
   // Color based on normalized score (0-10)
   let colorClass = "bg-gray-300";
-  if (normalizedScore >= 9) colorClass = "bg-green-500";
-  else if (normalizedScore >= 7) colorClass = "bg-indigo-500";
+  if (normalizedScore >= 9) colorClass = "bg-green-600";
+  else if (normalizedScore >= 7) colorClass = "bg-amber-600";
   else if (normalizedScore >= 5) colorClass = "bg-yellow-500";
   else if (normalizedScore >= 3) colorClass = "bg-orange-500";
   else colorClass = "bg-red-500";
@@ -96,7 +96,7 @@ const AnalysisResult: React.FC<AnalysisResultProps> = ({ analysis }) => {
   return (
     <div className="w-full space-y-8 animate-fade-in-up">
       {/* Bazi Pillars */}
-      <div className="flex justify-center gap-2 md:gap-8 bg-gray-900 text-amber-50 p-6 rounded-xl shadow-lg overflow-x-auto">
+      <div className="flex justify-center gap-2 md:gap-8 bg-stone-900 text-amber-50 p-6 rounded-xl shadow-lg overflow-x-auto border border-amber-900/30">
         {analysis.bazi.map((pillar, index) => {
           const labels = ['年柱', '月柱', '日柱', '时柱'];
           return (
@@ -109,9 +109,9 @@ const AnalysisResult: React.FC<AnalysisResultProps> = ({ analysis }) => {
       </div>
 
       {/* Summary with Score */}
-      <div className="bg-gradient-to-br from-indigo-50 to-white p-6 rounded-xl border border-indigo-100 shadow-sm">
+      <div className="bg-gradient-to-br from-amber-50/80 to-[#fffdf8] p-6 rounded-xl border border-amber-200/70 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-          <h3 className="flex items-center gap-2 font-serif-sc font-bold text-xl text-indigo-900">
+          <h3 className="flex items-center gap-2 font-serif-sc font-bold text-xl text-stone-900 tracking-widest">
             <ScrollText className="w-5 h-5" />
             命理总评
           </h3>

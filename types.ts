@@ -7,15 +7,11 @@ export enum Gender {
 export interface UserInput {
   name?: string;
   gender: Gender;
-  birthYear: string;   // 出生年份 (如 1990)
-  yearPillar: string;  // 年柱
-  monthPillar: string; // 月柱
-  dayPillar: string;   // 日柱
-  hourPillar: string;  // 时柱
-  startAge: string;    // 起运年龄 (虚岁) - Changed to string to handle input field state easily, parse later
-  firstDaYun: string;  // 第一步大运干支
-  
-  // New API Configuration Fields
+  birthDate: string;   // 出生日期（阳历）YYYY-MM-DD
+  birthTime: string;   // 出生时间 HH:MM（不详时按午时 12:00 计）
+  birthPlace?: string; // 出生地（可选，用于真太阳时参考）
+
+  // API Configuration Fields
   modelName: string;   // 使用的模型名称
   apiBaseUrl: string;
   apiKey: string;

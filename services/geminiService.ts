@@ -1,18 +1,6 @@
-
 import { UserInput, LifeDestinyResult, Gender } from "../types";
 import { BAZI_SYSTEM_INSTRUCTION } from "../constants";
-
-// Helper to determine stem polarity
-const getStemPolarity = (pillar: string): 'YANG' | 'YIN' => {
-  if (!pillar) return 'YANG'; // default
-  const firstChar = pillar.trim().charAt(0);
-  const yangStems = ['甲', '丙', '戊', '庚', '壬'];
-  const yinStems = ['乙', '丁', '己', '辛', '癸'];
-
-  if (yangStems.includes(firstChar)) return 'YANG';
-  if (yinStems.includes(firstChar)) return 'YIN';
-  return 'YANG'; // fallback
-};
+import { computeBazi } from "../utils/bazi";
 
 export const generateLifeAnalysis = async (input: UserInput): Promise<LifeDestinyResult> => {
 
@@ -23,6 +11,9 @@ export const generateLifeAnalysis = async (input: UserInput): Promise<LifeDestin
   const cleanBaseUrl = apiBaseUrl ? apiBaseUrl.trim().replace(/\/+$/, "") : "";
   const targetModel = modelName && modelName.trim() ? modelName.trim() : "gemini-3-pro-preview";
 
+  // 后台自动排盘：由出生阳历日期时间换算四柱、起运年龄与大运序列
+  const bazi = computeBazi(input.birthDate, input.birthTime, input.gender);
+
   // 本地演示模式：当 API Key 为 'demo' 时，使用预生成的本地数据
   if (cleanApiKey.toLowerCase() === 'demo') {
     console.log('🎯 使用本地演示模式');
@@ -30,7 +21,7 @@ export const generateLifeAnalysis = async (input: UserInput): Promise<LifeDestin
     return {
       chartData: mockData.chartPoints,
       analysis: {
-        bazi: mockData.bazi || [],
+        bazi: bazi.pillars, // 演示数据沿用实际输入排定的四柱
         summary: mockData.summary || "无摘要",
         summaryScore: mockData.summaryScore || 5,
         personality: mockData.personality || "无性格分析",
@@ -66,66 +57,45 @@ export const generateLifeAnalysis = async (input: UserInput): Promise<LifeDestin
   }
 
   const genderStr = input.gender === Gender.MALE ? '男 (乾造)' : '女 (坤造)';
-  const startAgeInt = parseInt(input.startAge) || 1;
+  const [year, month, day] = input.birthDate.split('-').map(Number);
 
-  // Calculate Da Yun Direction accurately
-  const yearStemPolarity = getStemPolarity(input.yearPillar);
-  let isForward = false;
-
-  if (input.gender === Gender.MALE) {
-    isForward = yearStemPolarity === 'YANG';
-  } else {
-    isForward = yearStemPolarity === 'YIN';
-  }
-
-  const daYunDirectionStr = isForward ? '顺行 (Forward)' : '逆行 (Backward)';
-
-  const directionExample = isForward
-    ? "例如：第一步是【戊申】，第二步则是【己酉】（顺排）"
-    : "例如：第一步是【戊申】，第二步则是【丁未】（逆排）";
+  // 大运序列表（已排定，直接写入提示词，避免模型自行推算出错）
+  const daYunLines = [
+    `童限：1岁 - ${bazi.startAge - 1}岁（${bazi.birthYear}年起）`,
+    ...bazi.daYunList.map(d => `${d.ganZhi}大运：${d.startAge}岁 - ${d.endAge}岁（${d.startYear}-${d.endYear}年）`),
+  ].join('\n');
 
   const userPrompt = `
-    请根据以下**已经排好的**八字四柱和**指定的大运信息**进行分析。
-    
+    请根据以下**已经通过专业排盘算法精确计算好的**命盘信息进行分析，四柱与大运**不要更改**。
+
     【基本信息】
     性别：${genderStr}
     姓名：${input.name || "未提供"}
-    出生年份：${input.birthYear}年 (阳历)
-    
-    【八字四柱】
-    年柱：${input.yearPillar} (天干属性：${yearStemPolarity === 'YANG' ? '阳' : '阴'})
-    月柱：${input.monthPillar}
-    日柱：${input.dayPillar}
-    时柱：${input.hourPillar}
-    
-    【大运核心参数】
-    1. 起运年龄：${input.startAge} 岁 (虚岁)。
-    2. 第一步大运：${input.firstDaYun}。
-    3. **排序方向**：${daYunDirectionStr}。
-    
-    【必须执行的算法 - 大运序列生成】
-    请严格按照以下步骤生成数据：
-    
-    1. **锁定第一步**：确认【${input.firstDaYun}】为第一步大运。
-    2. **计算序列**：根据六十甲子顺序和方向（${daYunDirectionStr}），推算出接下来的 9 步大运。
-       ${directionExample}
-    3. **填充 JSON**：
-       - Age 1 到 ${startAgeInt - 1}: daYun = "童限"
-       - Age ${startAgeInt} 到 ${startAgeInt + 9}: daYun = [第1步大运: ${input.firstDaYun}]
-       - Age ${startAgeInt + 10} 到 ${startAgeInt + 19}: daYun = [第2步大运]
-       - Age ${startAgeInt + 20} 到 ${startAgeInt + 29}: daYun = [第3步大运]
-       - ...以此类推直到 100 岁。
-    
-    【特别警告】
-    - **daYun 字段**：必须填大运干支（10年一变），**绝对不要**填流年干支。
-    - **ganZhi 字段**：填入该年份的**流年干支**（每年一变，例如 2024=甲辰，2025=乙巳）。
-    
+    出生地：${input.birthPlace || "未提供"}（如涉及真太阳时校正，可自行斟酌说明）
+    出生时间：${year}年${month}月${day}日 ${input.birthTime || "12:00"}（阳历）
+    农历：${bazi.lunarDate}
+    生肖：${bazi.zodiac}
+
+    【八字四柱】（已排定）
+    年柱：${bazi.pillars[0]}
+    月柱：${bazi.pillars[1]}
+    日柱：${bazi.pillars[2]}
+    时柱：${bazi.pillars[3]}
+
+    【大运序列】（已按「${bazi.direction}」规则精确排定，每步管十年）
+    ${daYunLines}
+
+    【必须执行的填充规则】
+    1. chartPoints 共 100 条（虚岁 1-100 岁），year 从 ${bazi.birthYear} 年起逐年 +1。
+    2. **daYun 字段**：严格按照上方大运序列填写（童限期间填 "童限"，之后每十年一换，填大运干支）。
+    3. **ganZhi 字段**：填该年份的**流年干支**（每年一变，例如 2024=甲辰，2025=乙巳），绝对不要与大运混淆。
+
     任务：
     1. 确认格局与喜忌。
     2. 生成 **1-100 岁 (虚岁)** 的人生流年K线数据。
     3. 在 \`reason\` 字段中提供流年详批。
-    4. 生成带评分的命理分析报告（包含性格分析、财富分析、发展风水分析）。
-    
+    4. 生成带评分的命理分析报告（包含性格、事业、财富、婚姻、健康、六亲、发展风水分析）。
+
     请严格按照系统指令生成 JSON 数据。
   `;
 
@@ -186,7 +156,7 @@ export const generateLifeAnalysis = async (input: UserInput): Promise<LifeDestin
     return {
       chartData: data.chartPoints,
       analysis: {
-        bazi: data.bazi || [],
+        bazi: data.bazi || bazi.pillars,
         summary: data.summary || "无摘要",
         summaryScore: data.summaryScore || 5,
         personality: data.personality || "无性格分析",

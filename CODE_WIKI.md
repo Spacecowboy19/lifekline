@@ -29,12 +29,13 @@
 
 ## 1. 项目概述
 
-**人生 K 线** 是一个纯前端单页应用（SPA），将传统八字命理与金融 K 线图可视化结合：用户提供自己的八字四柱与大运信息，应用借助 AI 大模型（GPT/Claude/Gemini 等任意兼容 OpenAI Chat Completions 协议的接口）生成 1–100 岁的人生运势数据，并以股票 K 线图的形式渲染「吉运（涨，绿色）/ 凶运（跌，红色）」，同时输出性格、事业、财富、婚姻、健康、六亲、发展风水等多维度带评分的分析报告。
+**人生 K 线** 是一个纯前端单页应用（SPA），将传统八字命理与金融 K 线图可视化结合：用户只需输入出生年月日时（可选出生地），应用先由内置历法库自动排定四柱、起运年龄与十年大运，再借助 AI 大模型（任意兼容 OpenAI Chat Completions 协议的接口）生成 1–100 岁的人生运势数据，以股票 K 线图的形式渲染「吉运（涨，绿色）/ 凶运（跌，红色）」，同时输出性格、事业、财富、婚姻、健康、六亲、发展风水等多维度带评分的分析报告。
 
 **核心特点：**
 
 - 无后端：纯静态前端，可部署至 Vercel 等静态托管平台。
-- **内置模型直连**：表单中配置 OpenAI 兼容接口（Base URL / Key / 模型名），提交后前端直接请求模型生成结果，无需跳转外部 AI 复制粘贴；`apiKey` 填 `demo` 可进入本地演示模式。
+- **自动排盘**：基于 `lunar-javascript` 精确处理节气换算四柱、起运虚岁与大运顺逆序列，用户无需任何命理知识。
+- **内置模型直连**：表单中配置 OpenAI 兼容接口（Base URL / Key / 模型名），提交后前端直接请求模型生成结果；`apiKey` 填 `demo` 可进入本地演示模式。
 - 支持 JSON 文件导入/导出、保存 PDF（打印）、导出离线 HTML 报告。
 
 ---
@@ -49,6 +50,7 @@
 | 样式 | TailwindCSS | ^3.4.3（运行时亦通过 CDN 加载） | 原子化 CSS |
 | 图表 | Recharts | ^2.12.7 | K 线图渲染（ComposedChart + 自定义蜡烛 Shape） |
 | 图标 | lucide-react | ^0.561.0 | UI 图标 |
+| 历法 | lunar-javascript | ^1.x | 四柱、节气、起运、大运精确排盘 |
 | 部署 | Vercel | — | 静态托管（vercel.json 配置） |
 
 > 注意：`index.html` 中保留了一个通过 esm.sh CDN 加载依赖的 importmap（含 `@google/genai`），但正式构建由 Vite 处理本地依赖，importmap 主要在无构建直接打开页面时兜底。
@@ -110,11 +112,13 @@
 │   ├── 1.png               # README 预览图
 │   └── 2.png
 ├── components/
-│   ├── BaziForm.tsx        # 八字+模型接口配置表单（主流程入口）
+│   ├── BaziForm.tsx        # 生辰输入表单 + 实时命盘预览（主流程入口）
 │   ├── LifeKLineChart.tsx  # K 线图（自定义蜡烛形状、大运参考线、峰值标记）
 │   └── AnalysisResult.tsx  # 分析报告（八字柱、总评、8 张维度卡片、评分条）
-└── services/
-    └── geminiService.ts    # AI 请求服务：构造提示词、调用接口、解析结果
+├── services/
+│   └── geminiService.ts    # AI 请求服务：排盘 → 构造提示词 → 调用接口 → 解析
+└── utils/
+    └── bazi.ts             # 排盘计算：四柱、生肖、起运、大运序列、时辰换算
 ```
 
 ---
@@ -160,9 +164,13 @@
 
 ### 5.3 组件层 components/
 
-#### 5.3.1 [BaziForm.tsx](file:///workspace/components/BaziForm.tsx) — 排盘表单（主流程）
+#### 5.3.1 [BaziForm.tsx](file:///workspace/components/BaziForm.tsx) — 生辰输入表单（主流程）
 
-收集 `UserInput`（姓名、性别、出生年份、四柱干支、起运年龄、第一步大运 + 模型接口配置：模型名、Base URL、Key），提交前校验接口三项必填。`daYunDirectionInfo`（`useMemo`）实时显示大运排序方向（顺行/逆行，阳男/阴女顺行，阴男/阳女逆行）作为排盘反馈。默认值：`modelName='gemini-3-pro-preview'`、`apiBaseUrl='https://max.openai365.top/v1'`；`apiKey` 填 `demo` 可走本地演示模式。加载态显示「大师推演中」。
+收集 `UserInput`（姓名、性别、出生日期（阳历 date input）、出生时间（time input，可勾选「时辰不详」按午时计）、出生地（可选，真太阳时参考）+ 模型接口配置：模型名、Base URL、Key），提交前校验日期与接口必填项。
+
+- **实时命盘预览**（`preview`，`useMemo`）：日期时间填完整即调用 `computeBazi` 自动排盘，展示四柱、农历日期、生肖、起运虚岁、首步大运与排向（顺/逆行），让用户在提交前确认命盘。
+- **时辰换算**（`hourBranch`，`useMemo`）：所选时间实时显示对应时辰（如 08:30 → 辰时）。
+- 默认值：`modelName='gemini-3-pro-preview'`、`apiBaseUrl='https://max.openai365.top/v1'`；`apiKey` 填 `demo` 可走本地演示模式。加载态显示「大师推演中」。
 
 #### 5.3.2 [LifeKLineChart.tsx](file:///workspace/components/LifeKLineChart.tsx) — K 线图
 
@@ -187,21 +195,33 @@
 导出唯一公开函数 `generateLifeAnalysis(input: UserInput): Promise<LifeDestinyResult>`：
 
 1. **清洗配置**：trim API Key / Base URL（去除尾部 `/`），模型名缺省为 `gemini-3-pro-preview`。
-2. **演示模式短路**：`apiKey === 'demo'` 时 fetch 本地 `/mock-data.json` 直接返回。
-3. **参数校验**：空 Key/Base URL 报错；Key 含非 ASCII 字符（中文/emoji）提前报友好错误。
-4. **大运方向计算**：内部 `getStemPolarity()` 判断年干阴阳 → 阳男/阴女顺行，否则逆行，生成顺排/逆排示例写入提示词。
-5. **构造 userPrompt**：明确给出大运序列生成算法（童限 → 每 10 年一步 → 100 岁）、`daYun`/`ganZhi` 字段警告。
+2. **自动排盘**：调用 `computeBazi(input.birthDate, input.birthTime, input.gender)` 得到四柱、生肖、农历、起运虚岁与完整大运序列。
+3. **演示模式短路**：`apiKey === 'demo'` 时 fetch 本地 `/mock-data.json` 直接返回（bazi 字段使用实际排定的四柱）。
+4. **参数校验**：空 Key/Base URL 报错；Key 含非 ASCII 字符（中文/emoji）提前报友好错误。
+5. **构造 userPrompt**：把排定的四柱与**完整大运序列表**（童限 + 每步大运的虚岁区间与年份区间）直接写入提示词，模型只需填充 `chartPoints`，不再自行推算序列，杜绝大运排错。
 6. **发起请求**：POST `${baseUrl}/chat/completions`（OpenAI 兼容协议），system 为 `BAZI_SYSTEM_INSTRUCTION`，`temperature: 0.7`、`max_tokens: 30000`。
-7. **解析响应**：从 `choices[0].message.content` 中提取 JSON（代码块或首尾大括号），校验 `chartPoints`，默认值补全所有分析字段后返回。
+7. **解析响应**：从 `choices[0].message.content` 中提取 JSON（代码块或首尾大括号），校验 `chartPoints`，默认值补全所有分析字段后返回（bazi 缺省时回退到实际排定的四柱）。
 
-### 5.5 类型与常量
+### 5.5 排盘计算 utils/
+
+#### [bazi.ts](file:///workspace/utils/bazi.ts) — 历法排盘模块
+
+基于 `lunar-javascript`（精确处理节气）：
+
+- **`computeBazi(birthDate, birthTime, gender): BaziInfo`**：由阳历出生日期时间计算四柱（`EightChar`）、生肖、农历日期、起运虚岁、大运方向（阳男/阴女顺行，阴男/阳女逆行）与完整大运序列；库通常只排 9 步左右，内部用 `nextGanZhi` 按六十甲子顺序自动补足到 100 岁。
+- **`getHourBranch(hour)`**：小时 → 时辰地支（23-1 子时 …）。
+- 内部常量：天干/地支表、`YANG_STEMS`（甲丙戊庚壬）。
+
+返回的 `BaziInfo`：`{ pillars, zodiac, lunarDate, birthYear, startAge, direction, daYunList }`，其中 `DaYunItem = { ganZhi, startAge, endAge, startYear, endYear }`。
+
+### 5.6 类型与常量
 
 #### [types.ts](file:///workspace/types.ts)
 
 | 类型 | 说明 |
 |------|------|
 | `Gender` (enum) | `Male` / `Female` |
-| `UserInput` | 表单输入：姓名、性别、出生年、四柱、起运年龄、首步大运 + API 三要素（modelName/apiBaseUrl/apiKey） |
+| `UserInput` | 表单输入：姓名、性别、出生日期（阳历 birthDate）、出生时间（birthTime）、出生地（可选 birthPlace）+ API 三要素（modelName/apiBaseUrl/apiKey） |
 | `KLinePoint` | 单年数据：age、year、ganZhi（流年）、daYun（大运）、open/close/high/low/score、reason（流年详批） |
 | `AnalysisData` | 报告数据：bazi 四柱数组 + 8 个维度（summary/personality/industry/fengShui/wealth/marriage/health/family）各自文本+评分 |
 | `LifeDestinyResult` | 顶层结果：`{ chartData: KLinePoint[], analysis: AnalysisData }` |
@@ -211,7 +231,7 @@
 - `BAZI_SYSTEM_INSTRUCTION`：核心系统提示词。约束 AI 扮演八字命理大师，定义输出 JSON Schema（含 `chartPoints` 共 100 条）、评分 0-10、reason 限 20-30 字、K 线必须有波动（禁止平滑直线）、大运顺逆规则。
 - `API_STATUS: number`：服务状态开关（1 正常 / 0 维护）。
 
-### 5.6 数据文件
+### 5.7 数据文件
 
 - **[mock-data.json](file:///workspace/mock-data.json)** — 演示模式的预生成完整结果（bazi、各维度分析、100 条 chartPoints），通过 `apiKey='demo'` 触发。
 - **[test.json](file:///workspace/test.json)** — 同结构的测试样本数据，可用于验证 JSON 文件导入流程。
@@ -253,7 +273,9 @@ LifeDestinyResult
 | `handleImportJsonFile` | App.tsx:73 | 从本地文件导入 JSON（校验 + 默认值补全） |
 | `handleSaveHtml` | App.tsx:129 | 抓取图表 SVG + 分析 HTML + 生成详批表，导出离线报告网页 |
 | `peakYearItem` (useMemo) | App.tsx:267 | 计算全局 `high` 最大的「人生巅峰年份」 |
-| `daYunDirectionInfo` (useMemo) | components/BaziForm.tsx:62 | 实时显示大运方向：阳男/阴女顺行、阴男/阳女逆行 |
+| `computeBazi` | utils/bazi.ts:39 | 阳历生辰 → 四柱/生肖/农历/起运/大运序列（补足至 100 岁） |
+| `getHourBranch` | utils/bazi.ts:37 | 小时 → 时辰地支 |
+| `preview` (useMemo) | components/BaziForm.tsx:34 | 表单内实时命盘预览 |
 | `CandleShape` | components/LifeKLineChart.tsx:73 | 自定义蜡烛图形（影线+实体，最小实体高 2px） |
 | `CustomTooltip` | components/LifeKLineChart.tsx:21 | 悬停详情卡（四价+大运+详批） |
 | `PeakLabel` | components/LifeKLineChart.tsx:118 | 全局最高点红星标记 |
@@ -267,11 +289,13 @@ LifeDestinyResult
 ### 8.1 主流程（内置模型直连，BaziForm + geminiService）
 
 ```
-用户填表单(八字+接口配置) ──► handleFormSubmit ──► generateLifeAnalysis
-    ──► (apiKey='demo') ? 返回 mock-data.json
-    ──► 否则 POST {baseUrl}/chat/completions
-         ├─ system: BAZI_SYSTEM_INSTRUCTION
-         └─ user: 动态生成的大运算法提示词
+用户填生辰(日期/时间/出生地)+接口配置 ──► handleFormSubmit
+    ──► generateLifeAnalysis
+        ──► computeBazi 自动排盘（四柱/起运/大运序列）
+        ──► (apiKey='demo') ? 返回 mock-data.json
+        ──► 否则 POST {baseUrl}/chat/completions
+             ├─ system: BAZI_SYSTEM_INSTRUCTION
+             └─ user: 含已排定四柱与完整大运序列的提示词
     ──► 提取 JSON → 校验 chartPoints → 补默认值
     ──► App.result ──► K线图 + 分析报告
 ```
@@ -298,15 +322,16 @@ index.tsx
   └── App.tsx
         ├── components/LifeKLineChart.tsx ──► recharts, types.ts (KLinePoint)
         ├── components/AnalysisResult.tsx ──► lucide-react, types.ts (AnalysisData)
-        ├── components/BaziForm.tsx ──► types.ts (UserInput, Gender), lucide-react
-        ├── services/geminiService.ts ──► types.ts, constants.ts, mock-data.json(fetch)
+        ├── components/BaziForm.tsx ──► types.ts, utils/bazi.ts, lucide-react
+        ├── services/geminiService.ts ──► types.ts, constants.ts, utils/bazi.ts, mock-data.json(fetch)
         ├── types.ts (LifeDestinyResult, UserInput)
         └── lucide-react
 
+utils/bazi.ts ──► lunar-javascript, types.ts (Gender)
 vite.config.ts ──► env: API_KEY / VITE_API_KEY → process.env.API_KEY (define 注入)
 ```
 
-- 外部运行时依赖：`react`、`react-dom`、`recharts`、`lucide-react`。
+- 外部运行时依赖：`react`、`react-dom`、`recharts`、`lucide-react`、`lunar-javascript`。
 - 外部服务依赖：任意 OpenAI Chat Completions 兼容接口（表单中配置；`apiKey='demo'` 时不依赖外部服务）。
 
 ---
@@ -344,6 +369,6 @@ npm run preview
 
 1. **AI 输出的不确定性**：命理数据完全由大模型生成，前端通过「代码块提取 + 首尾大括号截取 + 字段默认值补全」三层容错保证健壮性；`AnalysisResult` 的 `ScoreBar` 还会把 >10 的分数按百分制归一。
 2. **两套数据命名**：AI/文件数据使用 `chartPoints`，运行时类型使用 `chartData`，解析入口（geminiService / App 文件导入）各自完成转换，修改 Schema 时需同步多处。
-3. **大运方向逻辑重复**：阴阳干判定与顺逆规则在 `geminiService.ts`、`BaziForm.tsx` 两处重复实现，属于有意的轻量复制（无共享工具层）。
+3. **排盘精度**：四柱与节气由 `lunar-javascript` 精确计算；「时辰不详」按午时 12:00 排盘，时柱可能不准（报告仅作参考）。大运序列由库计算后按六十甲子自动补足到 100 岁。
 4. **打印依赖 DOM 抓取**：「保存网页」功能直接抓取 `.recharts-surface` SVG 与 `#analysis-result-container`，若图表库升级导致 class 名变化需同步调整。
 5. **免责声明**：项目仅供娱乐与文化研究，页脚与导出报告均包含提示。
