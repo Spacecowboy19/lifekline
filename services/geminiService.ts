@@ -47,10 +47,6 @@ export const generateLifeAnalysis = async (input: UserInput): Promise<LifeDestin
         healthScore: mockData.healthScore || 5,
         family: mockData.family || "无",
         familyScore: mockData.familyScore || 5,
-        crypto: mockData.crypto || "暂无交易分析",
-        cryptoScore: mockData.cryptoScore || 5,
-        cryptoYear: mockData.cryptoYear || "待定",
-        cryptoStyle: mockData.cryptoStyle || "现货定投",
       },
     };
   }
@@ -128,7 +124,7 @@ export const generateLifeAnalysis = async (input: UserInput): Promise<LifeDestin
     1. 确认格局与喜忌。
     2. 生成 **1-100 岁 (虚岁)** 的人生流年K线数据。
     3. 在 \`reason\` 字段中提供流年详批。
-    4. 生成带评分的命理分析报告（包含性格分析、币圈交易分析、发展风水分析）。
+    4. 生成带评分的命理分析报告（包含性格分析、财富分析、发展风水分析）。
     
     请严格按照系统指令生成 JSON 数据。
   `;
@@ -207,11 +203,6 @@ export const generateLifeAnalysis = async (input: UserInput): Promise<LifeDestin
         healthScore: data.healthScore || 5,
         family: data.family || "无",
         familyScore: data.familyScore || 5,
-        // Crypto Fields
-        crypto: data.crypto || "暂无交易分析",
-        cryptoScore: data.cryptoScore || 5,
-        cryptoYear: data.cryptoYear || "待定",
-        cryptoStyle: data.cryptoStyle || "现货定投",
       },
     };
   } catch (error) {

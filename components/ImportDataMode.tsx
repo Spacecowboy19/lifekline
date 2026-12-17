@@ -94,7 +94,7 @@ const ImportDataMode: React.FC<ImportDataModeProps> = ({ onDataImport }) => {
 1. 确认格局与喜忌。
 2. 生成 **1-100 岁 (虚岁)** 的人生流年K线数据。
 3. 在 \`reason\` 字段中提供流年详批。
-4. 生成带评分的命理分析报告（包含性格分析、币圈交易分析、发展风水分析）。
+4. 生成带评分的命理分析报告（包含性格分析、财富分析、发展风水分析）。
 
 请严格按照系统指令生成 JSON 数据。务必只返回纯JSON格式数据，不要包含任何markdown代码块标记或其他文字说明。`;
     };
@@ -170,10 +170,6 @@ const ImportDataMode: React.FC<ImportDataModeProps> = ({ onDataImport }) => {
                     healthScore: data.healthScore || 5,
                     family: data.family || "无",
                     familyScore: data.familyScore || 5,
-                    crypto: data.crypto || "暂无交易分析",
-                    cryptoScore: data.cryptoScore || 5,
-                    cryptoYear: data.cryptoYear || "待定",
-                    cryptoStyle: data.cryptoStyle || "现货定投",
                 },
             };
 

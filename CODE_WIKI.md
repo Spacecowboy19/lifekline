@@ -29,7 +29,7 @@
 
 ## 1. 项目概述
 
-**人生 K 线** 是一个纯前端单页应用（SPA），将传统八字命理与金融 K 线图可视化结合：用户提供自己的八字四柱与大运信息，应用借助 AI 大模型（GPT/Claude/Gemini 等任意兼容 OpenAI Chat Completions 协议的接口）生成 1–100 岁的人生运势数据，并以股票 K 线图的形式渲染「吉运（涨，绿色）/ 凶运（跌，红色）」，同时输出性格、事业、财富、婚姻、健康、六亲、发展风水、币圈交易等多维度带评分的分析报告。
+**人生 K 线** 是一个纯前端单页应用（SPA），将传统八字命理与金融 K 线图可视化结合：用户提供自己的八字四柱与大运信息，应用借助 AI 大模型（GPT/Claude/Gemini 等任意兼容 OpenAI Chat Completions 协议的接口）生成 1–100 岁的人生运势数据，并以股票 K 线图的形式渲染「吉运（涨，绿色）/ 凶运（跌，红色）」，同时输出性格、事业、财富、婚姻、健康、六亲、发展风水等多维度带评分的分析报告。
 
 **核心特点：**
 
@@ -194,8 +194,8 @@
 #### 5.3.4 [AnalysisResult.tsx](file:///workspace/components/AnalysisResult.tsx) — 分析报告
 
 - **`ScoreBar`**：0–10 分评分条，自动把 >10 的分数归一化（兼容百分制输出）；按分数段着色（红/橙/黄/靛/绿）。
-- **`Card`**：通用维度卡片。内置内容清洗逻辑——支持 React 元素直出；字符串去除 `**` markdown 粗体；数组/对象兜底 stringify。支持 `extraBadges`（币圈卡片的「暴富流年」「推荐流派」标签）。
-- 主体结构：四柱展示条（黑底金字）→ 命理总评（渐变卡片）→ 3 列网格卡片：币圈交易运势、性格、事业、发展风水、财富、婚姻、健康、六亲 + 静态「评分讲解」卡（0-2 极差 … 9-10 极好）。
+- **`Card`**：通用维度卡片。内置内容清洗逻辑——支持 React 元素直出；字符串去除 `**` markdown 粗体；数组/对象兜底 stringify。
+- 主体结构：四柱展示条（黑底金字）→ 命理总评（渐变卡片）→ 3 列网格卡片：性格、事业、发展风水、财富、婚姻、健康、六亲 + 静态「评分讲解」卡（0-2 极差 … 9-10 极好）。
 
 ### 5.4 服务层 services/
 
@@ -220,12 +220,12 @@
 | `Gender` (enum) | `Male` / `Female` |
 | `UserInput` | 表单输入：姓名、性别、出生年、四柱、起运年龄、首步大运 + API 三要素（modelName/apiBaseUrl/apiKey） |
 | `KLinePoint` | 单年数据：age、year、ganZhi（流年）、daYun（大运）、open/close/high/low/score、reason（流年详批） |
-| `AnalysisData` | 报告数据：bazi 四柱数组 + 9 个维度（summary/personality/industry/fengShui/wealth/marriage/health/family/crypto）各自文本+评分，及 cryptoYear（暴富流年）、cryptoStyle（推荐流派） |
+| `AnalysisData` | 报告数据：bazi 四柱数组 + 8 个维度（summary/personality/industry/fengShui/wealth/marriage/health/family）各自文本+评分 |
 | `LifeDestinyResult` | 顶层结果：`{ chartData: KLinePoint[], analysis: AnalysisData }` |
 
 #### [constants.ts](file:///workspace/constants.ts)
 
-- `BAZI_SYSTEM_INSTRUCTION`：核心系统提示词。约束 AI 扮演八字命理大师，定义输出 JSON Schema（含 `chartPoints` 共 100 条）、评分 0-10、reason 限 20-30 字、K 线必须有波动（禁止平滑直线）、大运顺逆规则、币圈流派映射（偏财旺→链上Alpha / 七杀旺→高倍合约 / 正财旺→现货定投）。
+- `BAZI_SYSTEM_INSTRUCTION`：核心系统提示词。约束 AI 扮演八字命理大师，定义输出 JSON Schema（含 `chartPoints` 共 100 条）、评分 0-10、reason 限 20-30 字、K 线必须有波动（禁止平滑直线）、大运顺逆规则。
 - `API_STATUS: number`：服务状态开关（1 正常 / 0 维护）。
 
 ### 5.6 数据文件
@@ -252,9 +252,7 @@ LifeDestinyResult
 └── analysis: AnalysisData
     ├── bazi: string[4]               # [年柱, 月柱, 日柱, 时柱]
     ├── summary / personality / industry / fengShui / wealth
-    │   / marriage / health / family / crypto   # 9 个维度，各配 *Score (0-10)
-    ├── cryptoYear: string            # 暴富流年
-    └── cryptoStyle: string           # 链上Alpha / 高倍合约 / 现货定投
+    │   / marriage / health / family        # 8 个维度，各配 *Score (0-10)
 ```
 
 **吉凶判定规则（贯穿图表与表格）**：`close >= open` → 涨 → 绿色「吉」；否则红色「凶」。
