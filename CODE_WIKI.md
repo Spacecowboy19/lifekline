@@ -34,9 +34,7 @@
 **核心特点：**
 
 - 无后端：纯静态前端，可部署至 Vercel 等静态托管平台。
-- 两种数据获取模式：
-  - **手动复制模式（免 API）**：生成提示词 → 用户自行粘贴到任意 AI → 将返回的 JSON 粘贴回应用。
-  - **API 直连模式**：填写 OpenAI 兼容接口的 Base URL / Key / 模型名，前端直接请求模型。
+- **内置模型直连**：表单中配置 OpenAI 兼容接口（Base URL / Key / 模型名），提交后前端直接请求模型生成结果，无需跳转外部 AI 复制粘贴；`apiKey` 填 `demo` 可进入本地演示模式。
 - 支持 JSON 文件导入/导出、保存 PDF（打印）、导出离线 HTML 报告。
 
 ---
@@ -64,13 +62,13 @@
 ```
 ┌────────────────────────────────────────────────────────────┐
 │                        用户层                               │
-│  ① 填表单(ImportDataMode/BaziForm)  ② 粘贴JSON  ③ 导入文件 │
+│      ① 填表单(BaziForm) 提交           ② 导入 JSON 文件      │
 └───────────────────────────┬────────────────────────────────┘
                             ▼
 ┌────────────────────────────────────────────────────────────┐
 │                    App.tsx（状态中心）                       │
-│  state: result (LifeDestinyResult | null) / error / name    │
-│  能力: 导入 / 导出JSON / 打印PDF / 导出HTML / 重新排盘        │
+│  state: result / isLoading / error / userName               │
+│  能力: 提交生成 / 导入 / 导出JSON / 打印PDF / 导出HTML        │
 └──────┬──────────────────────────────┬──────────────────────┘
        ▼                              ▼
 ┌──────────────────┐        ┌──────────────────────────────┐
@@ -79,10 +77,9 @@
 └──────────────────┘        └──────────────────────────────┘
                             ▲
 ┌────────────────────────────────────────────────────────────┐
-│ 数据获取（二选一）                                          │
-│  A. ImportDataMode: 生成提示词 → 用户外部调用AI → 粘贴JSON   │
-│  B. geminiService.generateLifeAnalysis: 直接 fetch          │
-│     OpenAI 兼容 /chat/completions 接口（或 'demo' 本地模式） │
+│ 数据获取：geminiService.generateLifeAnalysis                │
+│  直接 fetch OpenAI 兼容 /chat/completions 接口               │
+│  （apiKey='demo' 时返回本地 mock-data.json）                 │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -90,7 +87,7 @@
 
 - **AI 输出即数据契约**：应用不自己算命，所有命理逻辑通过 `constants.ts` 中的系统提示词（`BAZI_SYSTEM_INSTRUCTION`）约束 AI 输出固定 JSON Schema（`chartPoints` + 各维度分析），前端只负责解析、校验与渲染。
 - **单一数据源**：`LifeDestinyResult` 是唯一的结果类型，所有展示组件都是它的纯渲染函数。
-- **JSON 提取容错**：多处（geminiService / ImportDataMode / App 文件导入）实现了同一套「从 markdown 代码块或任意文本中提取 JSON」的容错解析逻辑。
+- **JSON 提取容错**：geminiService 与 App 文件导入均实现了「从 markdown 代码块或任意文本中提取 JSON」的容错解析逻辑。
 
 ---
 
@@ -113,8 +110,7 @@
 │   ├── 1.png               # README 预览图
 │   └── 2.png
 ├── components/
-│   ├── BaziForm.tsx        # 八字+API 配置表单（API 直连模式入口）
-│   ├── ImportDataMode.tsx  # 三步向导：填八字→复制提示词→粘贴JSON
+│   ├── BaziForm.tsx        # 八字+模型接口配置表单（主流程入口）
 │   ├── LifeKLineChart.tsx  # K 线图（自定义蜡烛形状、大运参考线、峰值标记）
 │   └── AnalysisResult.tsx  # 分析报告（八字柱、总评、8 张维度卡片、评分条）
 └── services/
@@ -144,12 +140,13 @@
 | 状态 | 类型 | 说明 |
 |------|------|------|
 | `result` | `LifeDestinyResult \| null` | 命理分析结果；`null` 时显示录入页，非空时显示报告页 |
+| `isLoading` | `boolean` | 模型请求进行中（驱动表单加载态） |
 | `error` | `string \| null` | 解析/请求错误信息 |
 | `userName` | `string` | 用户姓名（用于报告标题与导出文件名） |
 
 **关键函数：**
 
-- `handleDataImport(data)` — 接收子组件导入的结果并切换视图。
+- `handleFormSubmit(input)` — 主流程：调用 `generateLifeAnalysis` 直连模型生成结果，管理 `isLoading` / `error` / `userName`。
 - `handleExportJson()` — 将当前结果序列化为标准 Schema 的 JSON 文件下载（`命理分析_YYYY-MM-DD.json`）。
 - `handleImportJsonFile(event)` — 读取本地 JSON 文件，校验 `chartPoints`，用默认值补全所有分析字段后写入 state。
 - `handlePrint()` — 调用 `window.print()`，配合打印样式输出 PDF。
@@ -158,30 +155,16 @@
 
 **视图逻辑（条件渲染）：**
 
-- `!result`：宣传语 + 使用说明 + JSON 文件导入入口 + `<ImportDataMode>` + 错误提示。
+- `!result`：宣传语 + 使用说明 + JSON 文件导入入口 + `<BaziForm>`（直连表单）+ 错误提示。
 - `result`：操作按钮组（导出JSON/保存PDF/保存网页/重新排盘）+ 巅峰年份标记 + `<LifeKLineChart>` + `<AnalysisResult>`（id=`analysis-result-container`）+ 仅打印可见的流年详批全表。
-
-> 注意：`App.tsx` 中导入了 `BaziForm` 类型所需的 `UserInput` 链路并未直接使用 `BaziForm`；`BaziForm` 为独立的 API 直连表单组件（当前页面以 `ImportDataMode` 为主流程，`BaziForm` + `geminiService` 构成备用/可选的直连模式）。
 
 ### 5.3 组件层 components/
 
-#### 5.3.1 [ImportDataMode.tsx](file:///workspace/components/ImportDataMode.tsx) — 三步导入向导（主流程）
+#### 5.3.1 [BaziForm.tsx](file:///workspace/components/BaziForm.tsx) — 排盘表单（主流程）
 
-免 API 模式的核心组件，内部用 `step: 1|2|3` 管理向导步骤：
+收集 `UserInput`（姓名、性别、出生年份、四柱干支、起运年龄、第一步大运 + 模型接口配置：模型名、Base URL、Key），提交前校验接口三项必填。`daYunDirectionInfo`（`useMemo`）实时显示大运排序方向（顺行/逆行，阳男/阴女顺行，阴男/阳女逆行）作为排盘反馈。默认值：`modelName='gemini-3-pro-preview'`、`apiBaseUrl='https://max.openai365.top/v1'`；`apiKey` 填 `demo` 可走本地演示模式。加载态显示「大师推演中」。
 
-- **Step 1 输入八字**：姓名、性别、出生年份、四柱干支、起运年龄、第一步大运。`isStep1Valid` 控制能否进入下一步。
-- **Step 2 复制提示词**：`generateUserPrompt()` 根据表单动态生成用户提示词（含大运方向计算、六十甲子序列生成指令）；`copyFullPrompt()` 拼接 `BAZI_SYSTEM_INSTRUCTION` + 用户提示词写入剪贴板。
-- **Step 3 导入 JSON**：`handleImport()` 容错提取 JSON（去 markdown 代码块/截取首尾大括号），校验 `chartPoints`（存在且 ≥10 条），用默认值补全字段后回调 `onDataImport`。
-
-关键内部函数：
-
-- `getDaYunDirection()` — 根据年柱天干阴阳 + 性别判断大运顺逆：阳男/阴女顺行，阴男/阳女逆行。
-
-#### 5.3.2 [BaziForm.tsx](file:///workspace/components/BaziForm.tsx) — API 直连表单
-
-收集 `UserInput`（八字 + API 配置：模型名、Base URL、Key），提交前校验 API 三项必填。`daYunDirectionInfo`（`useMemo`）实时显示大运排序方向（顺行/逆行）作为排盘反馈。默认值：`modelName='gemini-3-pro-preview'`、`apiBaseUrl='https://max.openai365.top/v1'`。
-
-#### 5.3.3 [LifeKLineChart.tsx](file:///workspace/components/LifeKLineChart.tsx) — K 线图
+#### 5.3.2 [LifeKLineChart.tsx](file:///workspace/components/LifeKLineChart.tsx) — K 线图
 
 基于 Recharts `ComposedChart` 的自定义蜡烛图：
 
@@ -191,7 +174,7 @@
 - 数据加工：`transformedData` 为每个点添加 `bodyRange: [min(open,close), max(open,close)]` 供 Bar 使用；`daYunChanges` 找出大运切换的年份，绘制虚线 `ReferenceLine` 并在顶部标注大运干支。
 - X 轴为年龄（每 10 岁一个刻度），Y 轴为运势分（domain `[0, 'auto']`）。
 
-#### 5.3.4 [AnalysisResult.tsx](file:///workspace/components/AnalysisResult.tsx) — 分析报告
+#### 5.3.3 [AnalysisResult.tsx](file:///workspace/components/AnalysisResult.tsx) — 分析报告
 
 - **`ScoreBar`**：0–10 分评分条，自动把 >10 的分数归一化（兼容百分制输出）；按分数段着色（红/橙/黄/靛/绿）。
 - **`Card`**：通用维度卡片。内置内容清洗逻辑——支持 React 元素直出；字符串去除 `**` markdown 粗体；数组/对象兜底 stringify。
@@ -265,15 +248,12 @@ LifeDestinyResult
 |------|------|------|
 | `generateLifeAnalysis` | services/geminiService.ts:17 | 主服务：校验输入 → 构造提示词 → 调用 OpenAI 兼容接口 → 解析为 `LifeDestinyResult` |
 | `getStemPolarity` | services/geminiService.ts:6 | 判断天干阴阳（甲丙戊庚壬为阳，乙丁己辛癸为阴） |
-| `handleDataImport` | App.tsx:15 | 接收导入结果，切换至报告视图 |
-| `handleExportJson` | App.tsx:22 | 导出标准 Schema JSON 文件 |
-| `handleImportJsonFile` | App.tsx:62 | 从本地文件导入 JSON（校验 + 默认值补全） |
-| `handleSaveHtml` | App.tsx:118 | 抓取图表 SVG + 分析 HTML + 生成详批表，导出离线报告网页 |
-| `peakYearItem` (useMemo) | App.tsx:256 | 计算全局 `high` 最大的「人生巅峰年份」 |
-| `getDaYunDirection` | components/ImportDataMode.tsx:29 | 阳男/阴女顺行、阴男/阳女逆行 |
-| `generateUserPrompt` | components/ImportDataMode.tsx:44 | 动态生成含大运算法指令的用户提示词 |
-| `copyFullPrompt` | components/ImportDataMode.tsx:103 | 系统提示词+用户提示词写入剪贴板 |
-| `handleImport` | components/ImportDataMode.tsx:116 | 容错解析粘贴的 JSON 并回调导入 |
+| `handleFormSubmit` | App.tsx:15 | 主流程：直连模型生成结果，管理加载态与错误 |
+| `handleExportJson` | App.tsx:33 | 导出标准 Schema JSON 文件 |
+| `handleImportJsonFile` | App.tsx:73 | 从本地文件导入 JSON（校验 + 默认值补全） |
+| `handleSaveHtml` | App.tsx:129 | 抓取图表 SVG + 分析 HTML + 生成详批表，导出离线报告网页 |
+| `peakYearItem` (useMemo) | App.tsx:267 | 计算全局 `high` 最大的「人生巅峰年份」 |
+| `daYunDirectionInfo` (useMemo) | components/BaziForm.tsx:62 | 实时显示大运方向：阳男/阴女顺行、阴男/阳女逆行 |
 | `CandleShape` | components/LifeKLineChart.tsx:73 | 自定义蜡烛图形（影线+实体，最小实体高 2px） |
 | `CustomTooltip` | components/LifeKLineChart.tsx:21 | 悬停详情卡（四价+大运+详批） |
 | `PeakLabel` | components/LifeKLineChart.tsx:118 | 全局最高点红星标记 |
@@ -284,24 +264,23 @@ LifeDestinyResult
 
 ## 8. 核心业务流程
 
-### 8.1 免 API 模式（主流程，ImportDataMode）
+### 8.1 主流程（内置模型直连，BaziForm + geminiService）
 
 ```
-用户填八字 ──► 生成提示词(系统+用户) ──► 复制到剪贴板
-    ──► 用户粘贴到 ChatGPT/Claude/Gemini ──► AI 返回 JSON
-    ──► 粘贴回 Step3 ──► 容错解析+校验+补默认值
-    ──► onDataImport ──► App.result ──► K线图+分析报告
-```
-
-### 8.2 API 直连模式（BaziForm + geminiService）
-
-```
-BaziForm 提交 UserInput ──► generateLifeAnalysis
+用户填表单(八字+接口配置) ──► handleFormSubmit ──► generateLifeAnalysis
     ──► (apiKey='demo') ? 返回 mock-data.json
     ──► 否则 POST {baseUrl}/chat/completions
          ├─ system: BAZI_SYSTEM_INSTRUCTION
          └─ user: 动态生成的大运算法提示词
-    ──► 提取 JSON → 校验 chartPoints → 返回结果
+    ──► 提取 JSON → 校验 chartPoints → 补默认值
+    ──► App.result ──► K线图 + 分析报告
+```
+
+### 8.2 JSON 文件导入（免模型备用通道）
+
+```
+选择本地 JSON 文件 ──► FileReader 读取 ──► 校验 chartPoints
+    ──► 补默认值 ──► App.result ──► K线图 + 分析报告
 ```
 
 ### 8.3 导出链路
@@ -319,18 +298,16 @@ index.tsx
   └── App.tsx
         ├── components/LifeKLineChart.tsx ──► recharts, types.ts (KLinePoint)
         ├── components/AnalysisResult.tsx ──► lucide-react, types.ts (AnalysisData)
-        ├── components/ImportDataMode.tsx ──► constants.ts (BAZI_SYSTEM_INSTRUCTION),
-        │                                     types.ts (LifeDestinyResult)
-        ├── types.ts (LifeDestinyResult)
+        ├── components/BaziForm.tsx ──► types.ts (UserInput, Gender), lucide-react
+        ├── services/geminiService.ts ──► types.ts, constants.ts, mock-data.json(fetch)
+        ├── types.ts (LifeDestinyResult, UserInput)
         └── lucide-react
 
-components/BaziForm.tsx ──► types.ts (UserInput, Gender), lucide-react
-services/geminiService.ts ──► types.ts, constants.ts, mock-data.json(fetch)
 vite.config.ts ──► env: API_KEY / VITE_API_KEY → process.env.API_KEY (define 注入)
 ```
 
 - 外部运行时依赖：`react`、`react-dom`、`recharts`、`lucide-react`。
-- 外部服务依赖：任意 OpenAI Chat Completions 兼容接口（直连模式）或用户自备 AI（复制模式）。
+- 外部服务依赖：任意 OpenAI Chat Completions 兼容接口（表单中配置；`apiKey='demo'` 时不依赖外部服务）。
 
 ---
 
@@ -366,7 +343,7 @@ npm run preview
 ## 12. 注意事项与已知特点
 
 1. **AI 输出的不确定性**：命理数据完全由大模型生成，前端通过「代码块提取 + 首尾大括号截取 + 字段默认值补全」三层容错保证健壮性；`AnalysisResult` 的 `ScoreBar` 还会把 >10 的分数按百分制归一。
-2. **两套数据命名**：AI/文件数据使用 `chartPoints`，运行时类型使用 `chartData`，所有解析入口（geminiService / ImportDataMode / App 文件导入）各自完成转换，修改 Schema 时需同步多处。
-3. **大运方向逻辑重复**：阴阳干判定与顺逆规则在 `geminiService.ts`、`BaziForm.tsx`、`ImportDataMode.tsx` 三处重复实现，属于有意的轻量复制（无共享工具层）。
+2. **两套数据命名**：AI/文件数据使用 `chartPoints`，运行时类型使用 `chartData`，解析入口（geminiService / App 文件导入）各自完成转换，修改 Schema 时需同步多处。
+3. **大运方向逻辑重复**：阴阳干判定与顺逆规则在 `geminiService.ts`、`BaziForm.tsx` 两处重复实现，属于有意的轻量复制（无共享工具层）。
 4. **打印依赖 DOM 抓取**：「保存网页」功能直接抓取 `.recharts-surface` SVG 与 `#analysis-result-container`，若图表库升级导致 class 名变化需同步调整。
 5. **免责声明**：项目仅供娱乐与文化研究，页脚与导出报告均包含提示。

@@ -2,20 +2,30 @@
 import React, { useState, useMemo } from 'react';
 import LifeKLineChart from './components/LifeKLineChart';
 import AnalysisResult from './components/AnalysisResult';
-import ImportDataMode from './components/ImportDataMode';
-import { LifeDestinyResult } from './types';
+import BaziForm from './components/BaziForm';
+import { generateLifeAnalysis } from './services/geminiService';
+import { LifeDestinyResult, UserInput } from './types';
 import { Sparkles, AlertCircle, Download, Printer, Trophy, FileDown, FileUp } from 'lucide-react';
 
 const App: React.FC = () => {
   const [result, setResult] = useState<LifeDestinyResult | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('');
 
-  // 处理导入数据
-  const handleDataImport = (data: LifeDestinyResult) => {
-    setResult(data);
-    setUserName('');
+  // 提交表单：内置模型直连生成，无需跳转外部 AI
+  const handleFormSubmit = async (input: UserInput) => {
+    setIsLoading(true);
     setError(null);
+    try {
+      const data = await generateLifeAnalysis(input);
+      setResult(data);
+      setUserName(input.name || '');
+    } catch (err: any) {
+      setError(err.message || '生成失败，请稍后重试');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // 导出为 JSON 文件
@@ -291,9 +301,9 @@ const App: React.FC = () => {
               <div className="bg-gradient-to-r from-indigo-50 to-purple-50 p-4 rounded-xl border border-indigo-100 mb-6 text-left w-full max-w-lg">
                 <h3 className="font-bold text-indigo-800 mb-2">📝 使用方法</h3>
                 <ol className="text-sm text-gray-600 space-y-1 list-decimal list-inside">
-                  <li>填写八字信息，生成专属提示词</li>
-                  <li>复制提示词到任意 AI（ChatGPT、Claude、Gemini 等）</li>
-                  <li>将 AI 返回的 JSON 数据粘贴回来</li>
+                  <li>填写八字四柱与大运信息</li>
+                  <li>点击生成，内置 AI 模型自动排盘分析</li>
+                  <li>稍等片刻，即可查看人生 K 线与完整报告</li>
                 </ol>
               </div>
 
@@ -310,8 +320,8 @@ const App: React.FC = () => {
               </label>
             </div>
 
-            {/* 导入模式组件 */}
-            <ImportDataMode onDataImport={handleDataImport} />
+            {/* 排盘表单（内置模型直连） */}
+            <BaziForm onSubmit={handleFormSubmit} isLoading={isLoading} />
 
             {error && (
               <div className="flex items-center gap-2 text-red-600 bg-red-50 px-4 py-3 rounded-lg border border-red-100 max-w-md w-full animate-bounce-short">
