@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# 环境变量与运行数据
+.env
+data/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -2,20 +2,36 @@
 import React, { useState, useMemo } from 'react';
 import LifeKLineChart from './components/LifeKLineChart';
 import AnalysisResult from './components/AnalysisResult';
-import ImportDataMode from './components/ImportDataMode';
-import { LifeDestinyResult } from './types';
-import { Sparkles, AlertCircle, Download, Printer, Trophy, FileDown, FileUp } from 'lucide-react';
+import BaziForm from './components/BaziForm';
+import AdminPanel from './components/AdminPanel';
+import { generateLifeAnalysis } from './services/geminiService';
+import { LifeDestinyResult, UserInput } from './types';
+import { AlertCircle, Download, Printer, Trophy, FileDown, FileUp, ScrollText, Compass, LineChart } from 'lucide-react';
 
 const App: React.FC = () => {
+  // 简易 hash 路由：/#admin 进入后台管理
+  if (window.location.hash === '#admin') {
+    return <AdminPanel />;
+  }
+
   const [result, setResult] = useState<LifeDestinyResult | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('');
 
-  // 处理导入数据
-  const handleDataImport = (data: LifeDestinyResult) => {
-    setResult(data);
-    setUserName('');
+  // 提交表单：服务端排盘并调用内置模型生成
+  const handleFormSubmit = async (input: UserInput) => {
+    setIsLoading(true);
     setError(null);
+    try {
+      const data = await generateLifeAnalysis(input);
+      setResult(data);
+      setUserName(input.name || '');
+    } catch (err: any) {
+      setError(err.message || '生成失败，请稍后重试');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // 导出为 JSON 文件
@@ -40,10 +56,6 @@ const App: React.FC = () => {
       healthScore: result.analysis.healthScore,
       family: result.analysis.family,
       familyScore: result.analysis.familyScore,
-      crypto: result.analysis.crypto,
-      cryptoScore: result.analysis.cryptoScore,
-      cryptoYear: result.analysis.cryptoYear,
-      cryptoStyle: result.analysis.cryptoStyle,
       chartPoints: result.chartData,
     };
 
@@ -93,10 +105,6 @@ const App: React.FC = () => {
             healthScore: data.healthScore || 5,
             family: data.family || "无",
             familyScore: data.familyScore || 5,
-            crypto: data.crypto || "暂无交易分析",
-            cryptoScore: data.cryptoScore || 5,
-            cryptoYear: data.cryptoYear || "待定",
-            cryptoStyle: data.cryptoStyle || "现货定投",
           },
         };
 
@@ -194,32 +202,32 @@ const App: React.FC = () => {
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=Inter:wght@400;600&display=swap');
-    body { font-family: 'Inter', sans-serif; background-color: #f8f9fa; }
+    body { font-family: 'Inter', sans-serif; background-color: #f4efe6; }
     .font-serif-sc { font-family: 'Noto Serif SC', serif; }
     /* Ensure SVG fits */
     svg { width: 100% !important; height: auto !important; }
   </style>
 </head>
-<body class="bg-gray-50 min-h-screen p-4 md:p-12">
+<body class="min-h-screen p-4 md:p-12">
   <div class="max-w-6xl mx-auto space-y-10">
-    
+
     <!-- Header -->
-    <div class="text-center border-b border-gray-200 pb-8">
-      <h1 class="text-4xl font-bold font-serif-sc text-gray-900 mb-2">${userName ? userName + '的' : ''}人生K线命理报告</h1>
-      <p class="text-gray-500 text-sm">生成时间：${timeString}</p>
+    <div class="text-center border-b border-stone-300 pb-8">
+      <h1 class="text-4xl font-bold font-serif-sc text-stone-900 mb-2">${userName ? userName + '的' : ''}人生K线命理报告</h1>
+      <p class="text-stone-500 text-sm">生成时间：${timeString}</p>
     </div>
 
     <!-- Chart Section -->
-    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+    <div class="bg-white p-6 rounded-xl shadow-sm border border-stone-200">
       <div class="flex items-center gap-2 mb-6">
-        <div class="w-1 h-6 bg-indigo-600 rounded-full"></div>
-        <h3 class="text-xl font-bold text-gray-800 font-serif-sc">流年大运走势图</h3>
+        <div class="w-1 h-6 bg-amber-700 rounded-full"></div>
+        <h3 class="text-xl font-bold text-stone-800 font-serif-sc">流年大运走势图</h3>
       </div>
       <!-- Injected SVG Container -->
       <div class="w-full overflow-hidden flex justify-center py-4">
         ${chartSvg}
       </div>
-      <p class="text-center text-xs text-gray-400 mt-2">注：图表K线颜色根据运势涨跌绘制，数值越高代表运势越强。</p>
+      <p class="text-center text-xs text-stone-400 mt-2">注：图表K线颜色根据运势涨跌绘制，数值越高代表运势越强。</p>
     </div>
 
     <!-- Analysis Cards -->
@@ -231,7 +239,7 @@ const App: React.FC = () => {
     ${detailedTableHtml}
 
     <!-- Footer -->
-    <div class="text-center text-gray-400 text-sm py-12 border-t border-gray-200 mt-12">
+    <div class="text-center text-stone-400 text-sm py-12 border-t border-stone-300 mt-12">
       <p>&copy; ${now.getFullYear()} 人生K线项目 | 仅供娱乐与文化研究，请勿迷信</p>
     </div>
 
@@ -259,70 +267,91 @@ const App: React.FC = () => {
   }, [result]);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col items-center">
+    <div className="min-h-screen bg-[#f4efe6] flex flex-col items-center text-stone-800">
       {/* Header */}
-      <header className="w-full bg-white border-b border-gray-200 py-6 sticky top-0 z-50 no-print">
+      <header className="w-full bg-[#f4efe6]/85 backdrop-blur border-b border-stone-300/70 py-4 sticky top-0 z-50 no-print">
         <div className="max-w-7xl mx-auto px-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="bg-black text-white p-2 rounded-lg">
-              <Sparkles className="w-6 h-6" />
+            <div className="bg-[#9d2235] text-[#f5efe0] w-10 h-10 rounded-md shadow-md flex items-center justify-center font-serif-sc font-bold text-xl select-none">
+              命
             </div>
             <div>
-              <h1 className="text-2xl font-serif-sc font-bold text-gray-900 tracking-wide">人生K线</h1>
-              <p className="text-xs text-gray-500 uppercase tracking-widest">Life Destiny K-Line</p>
+              <h1 className="text-2xl font-serif-sc font-bold text-stone-900 tracking-[0.3em]">人生K线</h1>
+              <p className="text-[10px] text-stone-500 uppercase tracking-[0.35em]">Life Destiny K-Line</p>
             </div>
           </div>
-          <div className="flex items-center gap-2 text-sm text-gray-500 font-medium bg-gray-100 px-3 py-1.5 rounded-full">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            基于 AI 大模型驱动
+          <div className="hidden md:flex items-center gap-2 text-xs text-stone-600 font-medium border border-stone-300 bg-[#fffdf8] px-4 py-1.5 rounded-full shadow-sm">
+            <ScrollText className="w-3.5 h-3.5 text-[#9d2235]" />
+            子平八字 · AI 推演
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="w-full max-w-7xl mx-auto px-4 py-8 md:py-12 flex flex-col gap-12">
+      <main className="w-full max-w-7xl mx-auto px-4 py-10 md:py-14 flex flex-col gap-12">
 
         {/* If no result, show intro and form */}
         {!result && (
-          <div className="flex flex-col items-center justify-center min-h-[60vh] gap-8 animate-fade-in">
-            <div className="text-center max-w-2xl flex flex-col items-center">
-              <h2 className="text-4xl md:text-5xl font-serif-sc font-bold text-gray-900 mb-6">
-                洞悉命运起伏 <br />
-                <span className="text-indigo-600">预见人生轨迹</span>
-              </h2>
-              <p className="text-gray-600 text-lg leading-relaxed mb-6">
-                结合<strong>传统八字命理</strong>与<strong>金融可视化技术</strong>，
-                将您的一生运势绘制成类似股票行情的K线图。
-              </p>
+          <div className="flex flex-col items-center justify-center gap-10 animate-fade-in">
 
-              {/* 使用说明 */}
-              <div className="bg-gradient-to-r from-indigo-50 to-purple-50 p-4 rounded-xl border border-indigo-100 mb-6 text-left w-full max-w-lg">
-                <h3 className="font-bold text-indigo-800 mb-2">📝 使用方法</h3>
-                <ol className="text-sm text-gray-600 space-y-1 list-decimal list-inside">
-                  <li>填写八字信息，生成专属提示词</li>
-                  <li>复制提示词到任意 AI（ChatGPT、Claude、Gemini 等）</li>
-                  <li>将 AI 返回的 JSON 数据粘贴回来</li>
-                </ol>
+            {/* Hero */}
+            <div className="text-center max-w-3xl flex flex-col items-center pt-4">
+              <div className="flex items-center gap-3 mb-6">
+                <span className="h-px w-12 md:w-20 bg-gradient-to-r from-transparent to-amber-700/60"></span>
+                <span className="text-amber-700 text-xs tracking-[0.5em] font-medium">传 统 命 理 · 现 代 演 绎</span>
+                <span className="h-px w-12 md:w-20 bg-gradient-to-l from-transparent to-amber-700/60"></span>
               </div>
-
-              {/* 快速导入 JSON 文件 */}
-              <label className="flex items-center gap-3 px-6 py-3 bg-white border-2 border-dashed border-emerald-300 rounded-xl cursor-pointer hover:border-emerald-500 hover:bg-emerald-50 transition-all group mb-4">
-                <FileUp className="w-6 h-6 text-emerald-500 group-hover:text-emerald-600" />
-                <span className="text-base font-medium text-gray-600 group-hover:text-emerald-700">已有 JSON 文件？点击直接导入</span>
-                <input
-                  type="file"
-                  accept=".json"
-                  onChange={handleImportJsonFile}
-                  className="hidden"
-                />
-              </label>
+              <h2 className="text-5xl md:text-6xl font-serif-sc font-bold text-stone-900 leading-tight mb-4 tracking-wide">
+                一图观百年<br />
+                <span className="text-[#9d2235]">涨跌见乾坤</span>
+              </h2>
+              <div className="flex items-center gap-2 my-4">
+                <span className="h-px w-16 bg-stone-300"></span>
+                <span className="w-1.5 h-1.5 rotate-45 bg-amber-700"></span>
+                <span className="h-px w-16 bg-stone-300"></span>
+              </div>
+              <p className="text-stone-600 text-base md:text-lg leading-relaxed max-w-xl">
+                以子平八字为骨，以金融 K 线为形。输入生辰，自动排定四柱大运，
+                将一生百年运势绘成涨跌有序的图谱，吉凶起伏，一目了然。
+              </p>
             </div>
 
-            {/* 导入模式组件 */}
-            <ImportDataMode onDataImport={handleDataImport} />
+            {/* 流程说明 */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-3xl">
+              {[
+                { icon: Compass, title: '排盘', desc: '输入生辰，自动换算四柱、起运与十年大运' },
+                { icon: ScrollText, title: '推演', desc: '内置 AI 命理大师深度批断格局喜忌' },
+                { icon: LineChart, title: '成图', desc: '生成百年 K 线与八维命书，可存可印' },
+              ].map((s, i) => (
+                <div key={i} className="bg-[#fffdf8] border border-stone-200 rounded-xl p-5 text-center shadow-sm hover:shadow-md hover:border-amber-700/40 transition-all">
+                  <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-stone-900 text-[#e8c96a] mb-3">
+                    <s.icon className="w-5 h-5" />
+                  </div>
+                  <div className="font-serif-sc font-bold text-stone-900 tracking-widest mb-1">
+                    <span className="text-amber-700 mr-1.5">{['壹', '贰', '叁'][i]}</span>{s.title}
+                  </div>
+                  <p className="text-xs text-stone-500 leading-relaxed">{s.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* 排盘表单 */}
+            <BaziForm onSubmit={handleFormSubmit} isLoading={isLoading} />
+
+            {/* 快速导入 JSON 文件 */}
+            <label className="flex items-center gap-3 px-6 py-3 bg-[#fffdf8] border border-dashed border-stone-300 rounded-xl cursor-pointer hover:border-amber-700/60 hover:bg-amber-50/50 transition-all group no-print">
+              <FileUp className="w-5 h-5 text-stone-400 group-hover:text-amber-700" />
+              <span className="text-sm font-medium text-stone-500 group-hover:text-stone-700">已有命理 JSON 文件？点击直接导入</span>
+              <input
+                type="file"
+                accept=".json"
+                onChange={handleImportJsonFile}
+                className="hidden"
+              />
+            </label>
 
             {error && (
-              <div className="flex items-center gap-2 text-red-600 bg-red-50 px-4 py-3 rounded-lg border border-red-100 max-w-md w-full animate-bounce-short">
+              <div className="flex items-center gap-2 text-red-700 bg-red-50 px-4 py-3 rounded-lg border border-red-200 max-w-md w-full animate-bounce-short">
                 <AlertCircle className="w-5 h-5 flex-shrink-0" />
                 <p className="text-sm font-bold">{error}</p>
               </div>
@@ -334,36 +363,36 @@ const App: React.FC = () => {
         {result && (
           <div className="animate-fade-in space-y-12">
 
-            <div className="flex flex-col md:flex-row justify-between items-end md:items-center border-b border-gray-200 pb-4 gap-4">
-              <h2 className="text-2xl font-bold font-serif-sc text-gray-800">
+            <div className="flex flex-col md:flex-row justify-between items-end md:items-center border-b border-stone-300 pb-4 gap-4">
+              <h2 className="text-2xl font-bold font-serif-sc text-stone-900 tracking-widest">
                 {userName ? `${userName}的` : ''}命盘分析报告
               </h2>
 
               <div className="flex flex-wrap gap-3 no-print">
                 <button
                   onClick={handleExportJson}
-                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white border border-emerald-600 rounded-lg hover:bg-emerald-700 transition-all font-medium text-sm shadow-sm"
+                  className="flex items-center gap-2 px-4 py-2 bg-stone-900 text-[#e8c96a] border border-stone-900 rounded-lg hover:bg-black transition-all font-medium text-sm shadow-sm"
                 >
                   <FileDown className="w-4 h-4" />
                   导出JSON
                 </button>
                 <button
                   onClick={handlePrint}
-                  className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white border border-indigo-600 rounded-lg hover:bg-indigo-700 transition-all font-medium text-sm shadow-sm"
+                  className="flex items-center gap-2 px-4 py-2 bg-[#9d2235] text-[#f5efe0] border border-[#9d2235] rounded-lg hover:bg-[#7f1d2c] transition-all font-medium text-sm shadow-sm"
                 >
                   <Printer className="w-4 h-4" />
                   保存PDF
                 </button>
                 <button
                   onClick={handleSaveHtml}
-                  className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white border border-indigo-600 rounded-lg hover:bg-indigo-700 transition-all font-medium text-sm shadow-sm"
+                  className="flex items-center gap-2 px-4 py-2 bg-[#9d2235] text-[#f5efe0] border border-[#9d2235] rounded-lg hover:bg-[#7f1d2c] transition-all font-medium text-sm shadow-sm"
                 >
                   <Download className="w-4 h-4" />
                   保存网页
                 </button>
                 <button
                   onClick={() => setResult(null)}
-                  className="flex items-center gap-2 px-4 py-2 bg-white text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all font-medium text-sm"
+                  className="flex items-center gap-2 px-4 py-2 bg-[#fffdf8] text-stone-700 border border-stone-300 rounded-lg hover:bg-stone-100 transition-all font-medium text-sm"
                 >
                   ← 重新排盘
                 </button>
@@ -373,22 +402,22 @@ const App: React.FC = () => {
             {/* The Chart */}
             <section className="space-y-4 break-inside-avoid">
               <div className="flex flex-col gap-1">
-                <h3 className="text-xl font-bold text-gray-700 flex items-center gap-2">
-                  <span className="w-1 h-6 bg-indigo-600 rounded-full"></span>
+                <h3 className="text-xl font-bold text-stone-800 font-serif-sc flex items-center gap-2 tracking-wider">
+                  <span className="w-1 h-6 bg-amber-700 rounded-full"></span>
                   流年大运走势图 (100年)
                 </h3>
                 {peakYearItem && (
-                  <p className="text-sm font-bold text-indigo-800 bg-indigo-50 border border-indigo-100 rounded px-2 py-1 inline-flex items-center gap-2 self-start mt-1">
-                    <Trophy className="w-3 h-3 text-amber-500" />
-                    人生巅峰年份：{peakYearItem.year}年 ({peakYearItem.ganZhi}) - {peakYearItem.age}岁，评分 <span className="text-amber-600 text-lg">{peakYearItem.high}</span>
+                  <p className="text-sm font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1 inline-flex items-center gap-2 self-start mt-1">
+                    <Trophy className="w-3 h-3 text-amber-600" />
+                    人生巅峰年份：{peakYearItem.year}年 ({peakYearItem.ganZhi}) - {peakYearItem.age}岁，评分 <span className="text-amber-700 text-lg">{peakYearItem.high}</span>
                   </p>
                 )}
               </div>
 
-              <p className="text-sm text-gray-500 mb-2 no-print">
-                <span className="text-green-600 font-bold">绿色K线</span> 代表运势上涨（吉），
-                <span className="text-red-600 font-bold">红色K线</span> 代表运势下跌（凶）。
-                <span className="text-red-500 font-bold">★</span> 标记为全盘最高运势点。
+              <p className="text-sm text-stone-500 mb-2 no-print">
+                <span className="text-green-700 font-bold">绿色K线</span> 代表运势上涨（吉），
+                <span className="text-red-700 font-bold">红色K线</span> 代表运势下跌（凶）。
+                <span className="text-red-600 font-bold">★</span> 标记为全盘最高运势点。
               </p>
               <LifeKLineChart data={result.chartData} />
             </section>
@@ -441,9 +470,10 @@ const App: React.FC = () => {
       </main>
 
       {/* Footer */}
-      <footer className="w-full bg-gray-900 text-gray-400 py-8 mt-auto no-print">
+      <footer className="w-full bg-stone-900 text-stone-400 py-8 mt-auto no-print">
         <div className="max-w-7xl mx-auto px-4 text-center text-sm">
-          <p>&copy; {new Date().getFullYear()} 人生K线 | 仅供娱乐与文化研究，请勿迷信</p>
+          <p className="font-serif-sc tracking-[0.3em] text-stone-500 mb-2">人生K线</p>
+          <p>&copy; {new Date().getFullYear()} 仅供娱乐与文化研究，请勿迷信 · <a href="#admin" className="hover:text-stone-200 underline underline-offset-2">管理后台</a></p>
         </div>
       </footer>
     </div>
