@@ -236,7 +236,7 @@ const AdminPanel: React.FC = () => {
               <div><span className="text-stone-400 text-xs block">姓名</span>{detail.name || '未填写'}</div>
               <div><span className="text-stone-400 text-xs block">性别</span>{detail.gender === 'Male' ? '乾造 (男)' : '坤造 (女)'}</div>
               <div><span className="text-stone-400 text-xs block">出生</span>{detail.birth_date} {detail.birth_time}</div>
-              <div><span className="text-stone-400 text-xs block">出生地</span>{detail.birth_place || '未填写'}</div>
+              <div><span className="text-stone-400 text-xs block">所在地</span>{detail.birth_place || '未填写'}</div>
               <div><span className="text-stone-400 text-xs block">IP</span>{detail.ip || '-'}</div>
               <div>
                 <span className="text-stone-400 text-xs block">IP 归属地</span>

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { UserInput, Gender, PastEvent } from '../types';
 import { computeBazi, getHourBranch } from '../utils/bazi';
-import { Loader2, Sparkles, MapPin, Clock, CalendarDays, Plus, Trash2, History } from 'lucide-react';
+import { Loader2, Sparkles, MapPin, Clock, CalendarDays, Plus, Trash2, History, LocateFixed } from 'lucide-react';
 
 interface BaziFormProps {
   onSubmit: (data: UserInput) => void;
@@ -31,6 +31,40 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
   });
   const [pastEvents, setPastEvents] = useState<PastEvent[]>([]);
   const [formErrors, setFormErrors] = useState<{ name?: string, birthDate?: string, birthTime?: string }>({});
+  const [locating, setLocating] = useState(false);
+  const [locateMsg, setLocateMsg] = useState<string | null>(null);
+
+  // GPS 定位：浏览器授权 → 获取经纬度 → 反解析省市 → 填入所在地
+  const handleLocate = () => {
+    if (!navigator.geolocation) {
+      setLocateMsg('当前浏览器不支持定位');
+      return;
+    }
+    setLocating(true);
+    setLocateMsg(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        let place = '';
+        try {
+          // 免费客户端反解析接口（bigdatacloud，无需 Key）
+          const resp = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=zh`);
+          const data = await resp.json();
+          const parts = [data.principalSubdivision, data.city, data.locality].filter(Boolean);
+          place = [...new Set(parts)].join('');
+        } catch { /* 反解析失败则只填坐标 */ }
+        const coord = `${longitude.toFixed(2)}°E, ${latitude.toFixed(2)}°N`;
+        setFormData(prev => ({ ...prev, birthPlace: place ? `${place} (${coord})` : `(${coord})` }));
+        setLocating(false);
+        setLocateMsg(place ? '定位成功' : '已填入坐标（城市解析失败）');
+      },
+      (err) => {
+        setLocating(false);
+        setLocateMsg(err.code === 1 ? '已拒绝定位授权，请手动输入' : '定位失败，请手动输入');
+      },
+      { timeout: 10000, maximumAge: 60000 }
+    );
+  };
 
   const birthDate = formData.birthYear && formData.birthMonth && formData.birthDay
     ? `${formData.birthYear}-${pad(formData.birthMonth)}-${pad(formData.birthDay)}`
@@ -256,18 +290,30 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
           </label>
 
           <div>
-            <label className="block text-xs font-bold text-stone-600 mb-1">
-              <MapPin className="w-3 h-3 inline mr-1" />
-              出生地 <span className="font-normal text-stone-400">(可选，用于真太阳时参考)</span>
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-stone-600">
+                <MapPin className="w-3 h-3 inline mr-1" />
+                所在地 <span className="font-normal text-stone-400">(地域格局，可选，用于真太阳时)</span>
+              </label>
+              <button
+                type="button"
+                onClick={handleLocate}
+                disabled={locating}
+                className="flex items-center gap-1 text-xs font-bold text-amber-800 hover:text-amber-900 disabled:text-stone-400 transition-colors"
+              >
+                {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LocateFixed className="w-3.5 h-3.5" />}
+                {locating ? '定位中…' : '定位当前位置'}
+              </button>
+            </div>
             <input
               type="text"
               name="birthPlace"
               value={formData.birthPlace}
               onChange={handleChange}
-              placeholder="如: 上海 / 四川成都"
+              placeholder="如: 上海 / 四川成都，或点击右侧按钮定位"
               className={inputClass()}
             />
+            {locateMsg && <p className="text-xs text-stone-400 mt-1">{locateMsg}</p>}
           </div>
         </div>
 
