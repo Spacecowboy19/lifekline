@@ -33,6 +33,7 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
   const [formErrors, setFormErrors] = useState<{ name?: string, birthDate?: string, birthTime?: string, birthPlace?: string }>({});
   const [locating, setLocating] = useState(false);
   const [locateMsg, setLocateMsg] = useState<string | null>(null);
+  const [gps, setGps] = useState<{ lat: number, lng: number, accuracy: number } | null>(null);
 
   // GPS 定位：浏览器授权 → 获取经纬度 → 反解析省市 → 填入所在地
   const handleLocate = () => {
@@ -44,7 +45,13 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
     setLocateMsg(null);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const { latitude, longitude } = pos.coords;
+        const { latitude, longitude, accuracy } = pos.coords;
+        // 记录完整 GPS 数据（6 位小数 ≈ 0.1 米级 + 精度半径）
+        setGps({
+          lat: Number(latitude.toFixed(6)),
+          lng: Number(longitude.toFixed(6)),
+          accuracy: Math.round(accuracy || 0),
+        });
         let place = '';
         try {
           // 免费客户端反解析接口（bigdatacloud，无需 Key）
@@ -53,10 +60,10 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
           const parts = [data.principalSubdivision, data.city, data.locality].filter(Boolean);
           place = [...new Set(parts)].join('');
         } catch { /* 反解析失败则只填坐标 */ }
-        const coord = `${longitude.toFixed(2)}°E, ${latitude.toFixed(2)}°N`;
-        setFormData(prev => ({ ...prev, birthPlace: place ? `${place} (${coord})` : `(${coord})` }));
+        const coord = `${longitude.toFixed(6)}°E, ${latitude.toFixed(6)}°N`;
+        setFormData(prev => ({ ...prev, birthPlace: place || `(${coord})` }));
         setLocating(false);
-        setLocateMsg(place ? '定位成功' : '已填入坐标（城市解析失败）');
+        setLocateMsg(place ? '定位成功' : '已记录坐标（城市解析失败）');
       },
       (err) => {
         setLocating(false);
@@ -81,6 +88,8 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
+    // 手动修改所在地时清除已定位的 GPS，避免地址与坐标不一致
+    if (name === 'birthPlace') setGps(null);
     setFormData((prev) => {
       const next = { ...prev, [name]: value };
       // 日期超出当月天数时自动收敛（如 2 月 31 日 → 28/29 日）
@@ -144,6 +153,7 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
       birthDate,
       birthTime: formData.timeUnknown ? '12:00' : birthTime,
       birthPlace: formData.birthPlace,
+      gps,
       pastEvents: pastEvents.filter(ev => ev.year),
     });
   };
@@ -304,6 +314,11 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
               className={inputClass(formErrors.birthPlace)}
             />
             {formErrors.birthPlace && <p className="text-red-500 text-xs mt-1">{formErrors.birthPlace}</p>}
+            {gps && (
+              <p className="text-[11px] text-green-700 bg-green-50 border border-green-200 rounded px-2 py-1 mt-1.5 font-mono">
+                📍 已定位：{gps.lng}°E, {gps.lat}°N（精度 ±{gps.accuracy}m）
+              </p>
+            )}
             <button
               type="button"
               onClick={handleLocate}

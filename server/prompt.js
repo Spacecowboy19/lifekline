@@ -74,7 +74,7 @@ export const buildUserPrompt = (input, bazi) => {
     【基本信息】
     性别：${genderStr}
     姓名：${input.name || "未提供"}
-    出生地：${input.birthPlace || "未提供"}（如涉及真太阳时校正，可自行斟酌说明）
+    出生地：${input.birthPlace || "未提供"}（如涉及真太阳时校正，可自行斟酌说明）${input.gps ? `\n    精确坐标：经度 ${input.gps.lng}°E，纬度 ${input.gps.lat}°N（GPS 实测，精度约 ±${input.gps.accuracy}m，请用于真太阳时校正）` : ''}
     出生时间：${year}年${month}月${day}日 ${input.birthTime || "12:00"}（阳历）
     农历：${bazi.lunarDate}
     生肖：${bazi.zodiac}

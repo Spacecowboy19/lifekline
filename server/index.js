@@ -96,6 +96,7 @@ const saveSubmission = (input, bazi, meta, status, result, error, geo) => {
       pillars: bazi ? bazi.pillars : [],
       dayun: bazi ? bazi.daYunList : [],
       past_events: Array.isArray(input.pastEvents) ? input.pastEvents : [],
+      gps: input.gps || null,
       result: result || null,
       status,
       error: error || null,
@@ -157,7 +158,7 @@ const runAnalysis = async (input, bazi, meta) => {
 
 // 提交生成任务：排盘 → 立即返回 jobId → 后台调用模型 → 入库
 app.post('/api/analyze', (req, res) => {
-  const { name = '', gender, birthDate, birthTime = '12:00', birthPlace = '', pastEvents = [] } = req.body || {};
+  const { name = '', gender, birthDate, birthTime = '12:00', birthPlace = '', pastEvents = [], gps = null } = req.body || {};
 
   if (!birthDate || !gender) {
     return res.status(400).json({ error: '缺少必填字段：出生日期或性别' });
@@ -195,8 +196,14 @@ app.post('/api/analyze', (req, res) => {
 
   // 取真实访客 IP：网关在前的环境优先取 X-Forwarded-For 首个地址
   const clientIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || '';
+  // 清洗 GPS 坐标：仅接受合法范围内的数值
+  const cleanGps = gps && Number.isFinite(Number(gps.lat)) && Number.isFinite(Number(gps.lng))
+    && Math.abs(Number(gps.lat)) <= 90 && Math.abs(Number(gps.lng)) <= 180
+    ? { lat: Number(gps.lat), lng: Number(gps.lng), accuracy: Math.max(0, Number(gps.accuracy) || 0) }
+    : null;
+
   const meta = { ip: clientIp, ua: req.headers['user-agent'] || '' };
-  runAnalysis({ name, gender, birthDate, birthTime, birthPlace, pastEvents: cleanEvents }, bazi, meta)
+  runAnalysis({ name, gender, birthDate, birthTime, birthPlace, pastEvents: cleanEvents, gps: cleanGps }, bazi, meta)
     .then(result => jobs.set(jobId, { status: 'done', result, createdAt: Date.now() }))
     .catch(err => jobs.set(jobId, { status: 'error', error: err.message || '服务器内部错误', createdAt: Date.now() }));
 
