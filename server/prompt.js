@@ -57,16 +57,28 @@ export const buildUserPrompt = (input, bazi) => {
     ...bazi.daYunList.map(d => `${d.ganZhi}大运：${d.startAge}岁 - ${d.endAge}岁（${d.startYear}-${d.endYear}年）`),
   ].join('\n');
 
+  // 过往大事：作为校准锚点，要求对应年份的走势与事实吻合
+  const events = Array.isArray(input.pastEvents) ? input.pastEvents.filter(e => e && e.year) : [];
+  const eventsBlock = events.length > 0 ? `
+    【过往大事（用户自述真实经历，必须用作校准锚点）】
+    ${events.map(e => {
+      const age = Number(e.year) - bazi.birthYear + 1; // 虚岁
+      return `- ${e.year}年（${age > 0 ? age + '岁' : '年龄未知'}）：${e.fortune === '凶' ? '凶' : '吉'}${e.text ? ' — ' + e.text : ''}`;
+    }).join('\n    ')}
+    【校准要求】chartPoints 中上述年份的运势必须与事实吻合：凶事年份应为明显低谷（下跌、低分），吉事年份应为明显高峰（上涨、高分），reason 中可呼应事件性质；其余年份在这些锚点之间自然推演。
+` : '';
+
   return `
     请根据以下**已经通过专业排盘算法精确计算好的**命盘信息进行分析，四柱与大运**不要更改**。
 
     【基本信息】
     性别：${genderStr}
     姓名：${input.name || "未提供"}
-    出生地：${input.birthPlace || "未提供"}（如涉及真太阳时校正，可自行斟酌说明）
+    出生地：${input.birthPlace || "未提供"}（如涉及真太阳时校正，可自行斟酌说明）${input.gps ? `\n    精确坐标：经度 ${input.gps.lng}°E，纬度 ${input.gps.lat}°N（GPS 实测，精度约 ±${input.gps.accuracy}m，请用于真太阳时校正）` : ''}
     出生时间：${year}年${month}月${day}日 ${input.birthTime || "12:00"}（阳历）
     农历：${bazi.lunarDate}
     生肖：${bazi.zodiac}
+${eventsBlock}
 
     【八字四柱】（已排定）
     年柱：${bazi.pillars[0]}

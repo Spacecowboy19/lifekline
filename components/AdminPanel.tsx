@@ -236,9 +236,33 @@ const AdminPanel: React.FC = () => {
               <div><span className="text-stone-400 text-xs block">姓名</span>{detail.name || '未填写'}</div>
               <div><span className="text-stone-400 text-xs block">性别</span>{detail.gender === 'Male' ? '乾造 (男)' : '坤造 (女)'}</div>
               <div><span className="text-stone-400 text-xs block">出生</span>{detail.birth_date} {detail.birth_time}</div>
-              <div><span className="text-stone-400 text-xs block">出生地</span>{detail.birth_place || '未填写'}</div>
+              <div><span className="text-stone-400 text-xs block">所在地</span>{detail.birth_place || '未填写'}</div>
               <div><span className="text-stone-400 text-xs block">IP</span>{detail.ip || '-'}</div>
+              <div>
+                <span className="text-stone-400 text-xs block">GPS 定位</span>
+                {(detail as any).gps
+                  ? <span className="font-mono text-xs">{(detail as any).gps.lng}°E, {(detail as any).gps.lat}°N（±{(detail as any).gps.accuracy}m）</span>
+                  : '未定位'}
+              </div>
+              <div>
+                <span className="text-stone-400 text-xs block">IP 归属地</span>
+                {(detail as any).geo
+                  ? `${[(detail as any).geo.country, (detail as any).geo.region, (detail as any).geo.city].filter(Boolean).join(' ')}${(detail as any).geo.isp ? `（${(detail as any).geo.isp}）` : ''}`
+                  : '未知'}
+              </div>
             </div>
+            {Array.isArray((detail as any).past_events) && (detail as any).past_events.length > 0 && (
+              <div className="mt-4">
+                <span className="text-stone-400 text-xs block mb-1.5">过往大事（用户自述）</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(detail as any).past_events.map((ev: any, i: number) => (
+                    <span key={i} className={`text-[11px] px-2 py-0.5 rounded border ${ev.fortune === '凶' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'}`}>
+                      {ev.year} {ev.fortune}{ev.text ? ` · ${ev.text}` : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             {detail.pillars.length > 0 && (
               <div className="mt-4 flex gap-2">
                 {['年柱', '月柱', '日柱', '时柱'].map((label, i) => (

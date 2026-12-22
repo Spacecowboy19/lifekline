@@ -64,7 +64,29 @@ app.use(express.json({ limit: '2mb' }));
 const jobs = new Map(); // jobId -> { status, result?, error?, createdAt }
 let nextJobSeq = 1;
 
-const saveSubmission = (input, bazi, meta, status, result, error) => {
+// IP 归属地查询（基于公网 IP 的大致省市，常规网站分析能力）
+// 使用 ip-api.com 免费接口，失败时静默返回 null，不影响主流程
+const lookupGeo = async (ip) => {
+  if (!ip || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1|fe80)/.test(ip)) return null;
+  try {
+    const resp = await fetch(
+      `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,isp&lang=zh-CN`,
+      { signal: AbortSignal.timeout(5000) }
+    );
+    const data = await resp.json();
+    if (data.status !== 'success') return null;
+    return {
+      country: data.country || '',
+      region: data.regionName || '',
+      city: data.city || '',
+      isp: data.isp || '',
+    };
+  } catch {
+    return null;
+  }
+};
+
+const saveSubmission = (input, bazi, meta, status, result, error, geo) => {
   try {
     return addSubmission({
       name: input.name, gender: input.gender,
@@ -73,10 +95,13 @@ const saveSubmission = (input, bazi, meta, status, result, error) => {
       birth_place: input.birthPlace,
       pillars: bazi ? bazi.pillars : [],
       dayun: bazi ? bazi.daYunList : [],
+      past_events: Array.isArray(input.pastEvents) ? input.pastEvents : [],
+      gps: input.gps || null,
       result: result || null,
       status,
       error: error || null,
       ip: meta.ip,
+      geo: geo || null,
       user_agent: meta.ua,
     });
   } catch (e) {
@@ -86,6 +111,9 @@ const saveSubmission = (input, bazi, meta, status, result, error) => {
 };
 
 const runAnalysis = async (input, bazi, meta) => {
+  // 查询 IP 归属地（与模型生成串行前的快速外部调用，超时 5s，失败不影响主流程）
+  const geo = await lookupGeo(meta.ip);
+
   try {
     const resp = await fetch(`${MODEL_BASE_URL}/chat/completions`, {
       method: 'POST',
@@ -100,6 +128,7 @@ const runAnalysis = async (input, bazi, meta) => {
           { role: 'user', content: buildUserPrompt(input, bazi) }
         ],
         temperature: 1, // kimi 等模型仅允许 temperature=1
+        reasoning_effort: 'low', // 降低推理深度以加快生成速度
         max_tokens: 30000
       })
     });
@@ -118,22 +147,32 @@ const runAnalysis = async (input, bazi, meta) => {
     }
     const result = { ...parsed, bazi: Array.isArray(parsed.bazi) && parsed.bazi.length ? parsed.bazi : bazi.pillars };
 
-    saveSubmission(input, bazi, meta, 'ok', result, null);
+    saveSubmission(input, bazi, meta, 'ok', result, null, geo);
     return result;
   } catch (err) {
     console.error('分析失败:', err);
-    saveSubmission(input, bazi, meta, 'error', null, err.message);
+    saveSubmission(input, bazi, meta, 'error', null, err.message, geo);
     throw err;
   }
 };
 
 // 提交生成任务：排盘 → 立即返回 jobId → 后台调用模型 → 入库
 app.post('/api/analyze', (req, res) => {
-  const { name = '', gender, birthDate, birthTime = '12:00', birthPlace = '' } = req.body || {};
+  const { name = '', gender, birthDate, birthTime = '12:00', birthPlace = '', pastEvents = [], gps = null } = req.body || {};
 
   if (!birthDate || !gender) {
     return res.status(400).json({ error: '缺少必填字段：出生日期或性别' });
   }
+
+  // 清洗过往大事：仅保留合法年份，最多 10 条
+  const cleanEvents = (Array.isArray(pastEvents) ? pastEvents : [])
+    .filter(e => e && /^\d{4}$/.test(String(e.year)))
+    .slice(0, 10)
+    .map(e => ({
+      year: String(e.year),
+      fortune: e.fortune === '凶' ? '凶' : '吉',
+      text: typeof e.text === 'string' ? e.text.slice(0, 50) : '',
+    }));
 
   // 未配置模型 Key 时直接拒绝，不返回演示数据
   if (!MODEL_API_KEY) {
@@ -155,8 +194,16 @@ app.post('/api/analyze', (req, res) => {
     if (Date.now() - job.createdAt > 3600_000) jobs.delete(id);
   }
 
-  const meta = { ip: req.ip || '', ua: req.headers['user-agent'] || '' };
-  runAnalysis({ name, gender, birthDate, birthTime, birthPlace }, bazi, meta)
+  // 取真实访客 IP：网关在前的环境优先取 X-Forwarded-For 首个地址
+  const clientIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || '';
+  // 清洗 GPS 坐标：仅接受合法范围内的数值
+  const cleanGps = gps && Number.isFinite(Number(gps.lat)) && Number.isFinite(Number(gps.lng))
+    && Math.abs(Number(gps.lat)) <= 90 && Math.abs(Number(gps.lng)) <= 180
+    ? { lat: Number(gps.lat), lng: Number(gps.lng), accuracy: Math.max(0, Number(gps.accuracy) || 0) }
+    : null;
+
+  const meta = { ip: clientIp, ua: req.headers['user-agent'] || '' };
+  runAnalysis({ name, gender, birthDate, birthTime, birthPlace, pastEvents: cleanEvents, gps: cleanGps }, bazi, meta)
     .then(result => jobs.set(jobId, { status: 'done', result, createdAt: Date.now() }))
     .catch(err => jobs.set(jobId, { status: 'error', error: err.message || '服务器内部错误', createdAt: Date.now() }));
 
@@ -194,8 +241,8 @@ app.get('/api/admin/submissions', requireAdmin, (req, res) => {
   const rows = loadRows()
     .sort((a, b) => b.id - a.id)
     .slice(0, 500)
-    .map(({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars, status, error, ip }) =>
-      ({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars: pillars || [], status, error, ip }));
+    .map(({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars, status, error, ip, geo }) =>
+      ({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars: pillars || [], status, error, ip, geo: geo || null }));
   res.json(rows);
 });
 

@@ -168,7 +168,7 @@ const LifeKLineChart: React.FC<LifeKLineChartProps> = ({ data }) => {
   }
 
   return (
-    <div className="w-full h-[600px] bg-[#fffdf8] p-2 md:p-6 rounded-xl border border-stone-200 shadow-sm relative">
+    <div className="w-full h-[420px] md:h-[600px] bg-[#fffdf8] p-2 md:p-6 rounded-xl border border-stone-200 shadow-sm relative">
       <div className="mb-6 flex justify-between items-center px-2">
         <h3 className="text-xl font-bold text-stone-900 font-serif-sc tracking-wider">人生流年大运K线图</h3>
         <div className="flex gap-4 text-xs font-medium">
