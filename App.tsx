@@ -1,12 +1,12 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import LifeKLineChart from './components/LifeKLineChart';
 import AnalysisResult from './components/AnalysisResult';
 import BaziForm from './components/BaziForm';
 import AdminPanel from './components/AdminPanel';
 import { generateLifeAnalysis } from './services/geminiService';
 import { LifeDestinyResult, UserInput } from './types';
-import { AlertCircle, Download, Printer, Trophy, FileDown, FileUp, ScrollText, Compass, LineChart } from 'lucide-react';
+import { AlertCircle, Download, Printer, Trophy, FileDown, FileUp, ScrollText, Compass, LineChart, Loader2 } from 'lucide-react';
 
 const App: React.FC = () => {
   // 简易 hash 路由：/#admin 进入后台管理
@@ -18,6 +18,19 @@ const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('');
+  const [elapsed, setElapsed] = useState(0); // 生成已等待秒数
+
+  // 生成期间的计时器：向用户展示已等待时间
+  useEffect(() => {
+    if (!isLoading) {
+      setElapsed(0);
+      return;
+    }
+    const timer = setInterval(() => setElapsed(s => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, [isLoading]);
+
+  const formatElapsed = (s: number) => `${Math.floor(s / 60)}分${String(s % 60).padStart(2, '0')}秒`;
 
   // 提交表单：服务端排盘并调用内置模型生成
   const handleFormSubmit = async (input: UserInput) => {
@@ -338,6 +351,22 @@ const App: React.FC = () => {
             {/* 排盘表单 */}
             <BaziForm onSubmit={handleFormSubmit} isLoading={isLoading} />
 
+            {/* 生成进度提示：预计耗时 + 已等待时间 */}
+            {isLoading && (
+              <div className="w-full max-w-lg bg-stone-900 text-[#f5efe0] rounded-2xl p-6 border border-amber-900/40 text-center animate-fade-in shadow-xl">
+                <div className="flex items-center justify-center gap-3 mb-3">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#e8c96a]" />
+                  <span className="font-serif-sc font-bold tracking-[0.3em]">大师推演中</span>
+                </div>
+                <p className="text-sm text-stone-300">
+                  已等待 <span className="text-[#e8c96a] font-mono font-bold">{formatElapsed(elapsed)}</span>
+                  <span className="mx-2 text-stone-600">|</span>
+                  预计需要 <span className="text-[#e8c96a] font-bold">1-3 分钟</span>
+                </p>
+                <p className="text-xs text-stone-500 mt-2">AI 正在逐年撰写百年流年详批，内容较多，请不要关闭页面</p>
+              </div>
+            )}
+
             {/* 快速导入 JSON 文件 */}
             <label className="flex items-center gap-3 px-6 py-3 bg-[#fffdf8] border border-dashed border-stone-300 rounded-xl cursor-pointer hover:border-amber-700/60 hover:bg-amber-50/50 transition-all group no-print">
               <FileUp className="w-5 h-5 text-stone-400 group-hover:text-amber-700" />
@@ -428,43 +457,47 @@ const App: React.FC = () => {
               <AnalysisResult analysis={result.analysis} />
             </section>
 
-            {/* Print Only: Detailed Table to substitute interactive tooltips */}
-            <div className="hidden print:block mt-8 break-before-page">
-              <div className="p-4 border-b border-gray-100 bg-gray-50 flex items-center gap-2 mb-4">
-                <div className="w-1 h-5 bg-indigo-600 rounded-full"></div>
-                <h3 className="text-xl font-bold text-gray-800 font-serif-sc">流年详批全表</h3>
+            {/* 流年详批全表：页面正常展示，打印时同样保留 */}
+            <section className="break-inside-avoid">
+              <div className="bg-[#fffdf8] rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+                <div className="p-6 border-b border-stone-100 bg-stone-50 flex items-center gap-2">
+                  <div className="w-1 h-5 bg-amber-700 rounded-full"></div>
+                  <h3 className="text-xl font-bold text-stone-800 font-serif-sc tracking-wider">流年详批全表</h3>
+                  <span className="text-xs text-stone-400 ml-1">共 {result.chartData.length} 年</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead>
+                      <tr className="bg-stone-100 text-stone-600 font-bold uppercase tracking-wider">
+                        <th className="p-2.5 border-b border-stone-200 text-center w-16">年龄</th>
+                        <th className="p-2.5 border-b border-stone-200 text-center w-28">流年</th>
+                        <th className="p-2.5 border-b border-stone-200 text-center w-24">大运</th>
+                        <th className="p-2.5 border-b border-stone-200 text-center w-16">评分</th>
+                        <th className="p-2.5 border-b border-stone-200">运势批断</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.chartData.map((item) => (
+                        <tr key={item.age} className="border-b border-stone-100 hover:bg-amber-50/40 transition-colors break-inside-avoid">
+                          <td className="p-2.5 text-center font-mono text-stone-500">{item.age}</td>
+                          <td className="p-2.5 text-center font-bold text-stone-800 whitespace-nowrap">{item.year} {item.ganZhi}</td>
+                          <td className="p-2.5 text-center text-stone-600">{item.daYun || '-'}</td>
+                          <td className={`p-2.5 text-center font-bold ${item.close >= item.open ? 'text-green-700' : 'text-red-700'}`}>
+                            {item.score}
+                          </td>
+                          <td className="p-2.5 text-stone-600 text-justify text-xs leading-relaxed">
+                            {item.reason}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="p-4 border-t border-stone-100 flex justify-center items-center text-xs text-stone-400">
+                  <span>生成时间：{new Date().toLocaleString()}</span>
+                </div>
               </div>
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="bg-gray-100 text-gray-600 font-bold uppercase tracking-wider">
-                    <th className="p-2 border border-gray-200 text-center w-16">年龄</th>
-                    <th className="p-2 border border-gray-200 text-center w-24">流年</th>
-                    <th className="p-2 border border-gray-200 text-center w-24">大运</th>
-                    <th className="p-2 border border-gray-200 text-center w-16">评分</th>
-                    <th className="p-2 border border-gray-200">运势批断</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.chartData.map((item) => (
-                    <tr key={item.age} className="border-b border-gray-100 break-inside-avoid">
-                      <td className="p-2 border border-gray-100 text-center font-mono">{item.age}</td>
-                      <td className="p-2 border border-gray-100 text-center font-bold">{item.year} {item.ganZhi}</td>
-                      <td className="p-2 border border-gray-100 text-center">{item.daYun || '-'}</td>
-                      <td className={`p-2 border border-gray-100 text-center font-bold ${item.close >= item.open ? 'text-green-600' : 'text-red-600'}`}>
-                        {item.score}
-                      </td>
-                      <td className="p-2 border border-gray-100 text-gray-700 text-justify text-xs leading-relaxed">
-                        {item.reason}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="mt-8 pt-4 border-t border-gray-200 flex justify-center items-center text-xs text-gray-500">
-                <span>生成时间：{new Date().toLocaleString()}</span>
-              </div>
-            </div>
+            </section>
           </div>
         )}
       </main>
