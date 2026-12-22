@@ -290,30 +290,28 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
           </label>
 
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-bold text-stone-600">
-                <MapPin className="w-3 h-3 inline mr-1" />
-                所在地 <span className="font-normal text-stone-400">(地域格局，可选，用于真太阳时)</span>
-              </label>
-              <button
-                type="button"
-                onClick={handleLocate}
-                disabled={locating}
-                className="flex items-center gap-1 text-xs font-bold text-amber-800 hover:text-amber-900 disabled:text-stone-400 transition-colors"
-              >
-                {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LocateFixed className="w-3.5 h-3.5" />}
-                {locating ? '定位中…' : '定位当前位置'}
-              </button>
-            </div>
+            <label className="block text-xs font-bold text-stone-600 mb-1">
+              <MapPin className="w-3 h-3 inline mr-1" />
+              所在地 <span className="font-normal text-stone-400">(地域格局，可选，用于真太阳时)</span>
+            </label>
             <input
               type="text"
               name="birthPlace"
               value={formData.birthPlace}
               onChange={handleChange}
-              placeholder="如: 上海 / 四川成都，或点击右侧按钮定位"
+              placeholder="如: 上海 / 四川成都，或点击下方按钮定位"
               className={inputClass()}
             />
-            {locateMsg && <p className="text-xs text-stone-400 mt-1">{locateMsg}</p>}
+            <button
+              type="button"
+              onClick={handleLocate}
+              disabled={locating}
+              className="w-full mt-2 flex items-center justify-center gap-2 py-2.5 rounded-lg bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white text-sm font-bold shadow-md transition-all hover:shadow-lg active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {locating ? <Loader2 className="w-4 h-4 animate-spin" /> : <LocateFixed className="w-4 h-4" />}
+              {locating ? '定位中，请稍候…' : '定位当前位置'}
+            </button>
+            {locateMsg && <p className="text-xs text-stone-400 mt-1.5 text-center">{locateMsg}</p>}
           </div>
         </div>
 
