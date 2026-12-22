@@ -6,7 +6,31 @@ import BaziForm from './components/BaziForm';
 import AdminPanel from './components/AdminPanel';
 import { generateLifeAnalysis } from './services/geminiService';
 import { LifeDestinyResult, UserInput } from './types';
-import { AlertCircle, Download, Printer, Trophy, FileDown, FileUp, ScrollText, Compass, LineChart, Loader2 } from 'lucide-react';
+import { AlertCircle, Download, Printer, Trophy, FileDown, FileUp, ScrollText, Compass, LineChart, Loader2, History, Trash2 } from 'lucide-react';
+
+const HISTORY_KEY = 'lifekline_history';
+const HISTORY_LIMIT = 10;
+
+interface HistoryEntry {
+  id: number;
+  name: string;
+  gender: string;
+  birthDate: string;
+  birthTime: string;
+  pillars: string[];
+  createdAt: string;
+  result: LifeDestinyResult;
+}
+
+const loadHistory = (): HistoryEntry[] => {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
 
 const App: React.FC = () => {
   // 简易 hash 路由：/#admin 进入后台管理
@@ -19,6 +43,37 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('');
   const [elapsed, setElapsed] = useState(0); // 生成已等待秒数
+  const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
+
+  // 保存一条历史记录（本地浏览器存储，最多保留 HISTORY_LIMIT 条）
+  const pushHistory = (entry: HistoryEntry) => {
+    setHistory(prev => {
+      const next = [entry, ...prev].slice(0, HISTORY_LIMIT);
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // 存储超限等异常时静默失败，不影响主流程
+      }
+      return next;
+    });
+  };
+
+  const removeHistory = (id: number) => {
+    setHistory(prev => {
+      const next = prev.filter(h => h.id !== id);
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+      } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  const openHistory = (entry: HistoryEntry) => {
+    setResult(entry.result);
+    setUserName(entry.name);
+    setError(null);
+    window.scrollTo({ top: 0 });
+  };
 
   // 生成期间的计时器：向用户展示已等待时间
   useEffect(() => {
@@ -40,6 +95,17 @@ const App: React.FC = () => {
       const data = await generateLifeAnalysis(input);
       setResult(data);
       setUserName(input.name || '');
+      // 写入本地历史记录，重新排盘后可随时回看
+      pushHistory({
+        id: Date.now(),
+        name: input.name || '',
+        gender: input.gender,
+        birthDate: input.birthDate,
+        birthTime: input.birthTime,
+        pillars: data.analysis.bazi || [],
+        createdAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+        result: data,
+      });
     } catch (err: any) {
       setError(err.message || '生成失败，请稍后重试');
     } finally {
@@ -379,6 +445,44 @@ const App: React.FC = () => {
               />
             </label>
 
+            {/* 历史记录（本地浏览器存储） */}
+            {history.length > 0 && (
+              <div className="w-full max-w-lg bg-[#fffdf8] rounded-2xl border border-stone-200 shadow-sm p-5 no-print">
+                <div className="flex items-center gap-2 mb-3 text-stone-700 text-sm font-bold">
+                  <History className="w-4 h-4" />
+                  <span className="font-serif-sc tracking-widest">历史排盘记录</span>
+                  <span className="text-xs font-normal text-stone-400">（存于本机浏览器）</span>
+                </div>
+                <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
+                  {history.map((h) => (
+                    <div
+                      key={h.id}
+                      className="flex items-center gap-3 p-3 rounded-lg border border-stone-200 hover:border-amber-700/50 hover:bg-amber-50/40 transition-all cursor-pointer group"
+                      onClick={() => openHistory(h)}
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-stone-800 text-sm">{h.name || '未署名'}</span>
+                          <span className="text-xs text-stone-400">{h.gender === 'Male' ? '乾造' : '坤造'}</span>
+                        </div>
+                        <div className="text-xs text-stone-500 font-serif-sc mt-0.5">
+                          {h.pillars.join(' ')} · {h.birthDate}
+                        </div>
+                        <div className="text-[10px] text-stone-400 mt-0.5">{h.createdAt}</div>
+                      </div>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); removeHistory(h.id); }}
+                        className="p-1.5 text-stone-300 hover:text-red-600 shrink-0"
+                        title="删除此记录"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {error && (
               <div className="flex items-center gap-2 text-red-700 bg-red-50 px-4 py-3 rounded-lg border border-red-200 max-w-md w-full animate-bounce-short">
                 <AlertCircle className="w-5 h-5 flex-shrink-0" />
@@ -392,36 +496,36 @@ const App: React.FC = () => {
         {result && (
           <div className="animate-fade-in space-y-12">
 
-            <div className="flex flex-col md:flex-row justify-between items-end md:items-center border-b border-stone-300 pb-4 gap-4">
-              <h2 className="text-2xl font-bold font-serif-sc text-stone-900 tracking-widest">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-stone-300 pb-4 gap-3">
+              <h2 className="text-xl md:text-2xl font-bold font-serif-sc text-stone-900 tracking-widest">
                 {userName ? `${userName}的` : ''}命盘分析报告
               </h2>
 
-              <div className="flex flex-wrap gap-3 no-print">
+              <div className="flex flex-wrap gap-2 md:gap-3 no-print">
                 <button
                   onClick={handleExportJson}
-                  className="flex items-center gap-2 px-4 py-2 bg-stone-900 text-[#e8c96a] border border-stone-900 rounded-lg hover:bg-black transition-all font-medium text-sm shadow-sm"
+                  className="flex items-center gap-1.5 md:gap-2 px-3 md:px-4 py-2 bg-stone-900 text-[#e8c96a] border border-stone-900 rounded-lg hover:bg-black transition-all font-medium text-xs md:text-sm shadow-sm"
                 >
                   <FileDown className="w-4 h-4" />
                   导出JSON
                 </button>
                 <button
                   onClick={handlePrint}
-                  className="flex items-center gap-2 px-4 py-2 bg-[#9d2235] text-[#f5efe0] border border-[#9d2235] rounded-lg hover:bg-[#7f1d2c] transition-all font-medium text-sm shadow-sm"
+                  className="flex items-center gap-1.5 md:gap-2 px-3 md:px-4 py-2 bg-[#9d2235] text-[#f5efe0] border border-[#9d2235] rounded-lg hover:bg-[#7f1d2c] transition-all font-medium text-xs md:text-sm shadow-sm"
                 >
                   <Printer className="w-4 h-4" />
                   保存PDF
                 </button>
                 <button
                   onClick={handleSaveHtml}
-                  className="flex items-center gap-2 px-4 py-2 bg-[#9d2235] text-[#f5efe0] border border-[#9d2235] rounded-lg hover:bg-[#7f1d2c] transition-all font-medium text-sm shadow-sm"
+                  className="flex items-center gap-1.5 md:gap-2 px-3 md:px-4 py-2 bg-[#9d2235] text-[#f5efe0] border border-[#9d2235] rounded-lg hover:bg-[#7f1d2c] transition-all font-medium text-xs md:text-sm shadow-sm"
                 >
                   <Download className="w-4 h-4" />
                   保存网页
                 </button>
                 <button
                   onClick={() => setResult(null)}
-                  className="flex items-center gap-2 px-4 py-2 bg-[#fffdf8] text-stone-700 border border-stone-300 rounded-lg hover:bg-stone-100 transition-all font-medium text-sm"
+                  className="flex items-center gap-1.5 md:gap-2 px-3 md:px-4 py-2 bg-[#fffdf8] text-stone-700 border border-stone-300 rounded-lg hover:bg-stone-100 transition-all font-medium text-xs md:text-sm"
                 >
                   ← 重新排盘
                 </button>
@@ -466,26 +570,26 @@ const App: React.FC = () => {
                   <span className="text-xs text-stone-400 ml-1">共 {result.chartData.length} 年</span>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-sm">
+                  <table className="w-full text-left border-collapse text-xs md:text-sm">
                     <thead>
                       <tr className="bg-stone-100 text-stone-600 font-bold uppercase tracking-wider">
-                        <th className="p-2.5 border-b border-stone-200 text-center w-16">年龄</th>
-                        <th className="p-2.5 border-b border-stone-200 text-center w-28">流年</th>
-                        <th className="p-2.5 border-b border-stone-200 text-center w-24">大运</th>
-                        <th className="p-2.5 border-b border-stone-200 text-center w-16">评分</th>
-                        <th className="p-2.5 border-b border-stone-200">运势批断</th>
+                        <th className="p-1.5 md:p-2.5 border-b border-stone-200 text-center w-12 md:w-16">年龄</th>
+                        <th className="p-1.5 md:p-2.5 border-b border-stone-200 text-center w-20 md:w-28">流年</th>
+                        <th className="p-1.5 md:p-2.5 border-b border-stone-200 text-center w-16 md:w-24">大运</th>
+                        <th className="p-1.5 md:p-2.5 border-b border-stone-200 text-center w-12 md:w-16">评分</th>
+                        <th className="p-1.5 md:p-2.5 border-b border-stone-200">运势批断</th>
                       </tr>
                     </thead>
                     <tbody>
                       {result.chartData.map((item) => (
                         <tr key={item.age} className="border-b border-stone-100 hover:bg-amber-50/40 transition-colors break-inside-avoid">
-                          <td className="p-2.5 text-center font-mono text-stone-500">{item.age}</td>
-                          <td className="p-2.5 text-center font-bold text-stone-800 whitespace-nowrap">{item.year} {item.ganZhi}</td>
-                          <td className="p-2.5 text-center text-stone-600">{item.daYun || '-'}</td>
-                          <td className={`p-2.5 text-center font-bold ${item.close >= item.open ? 'text-green-700' : 'text-red-700'}`}>
+                          <td className="p-1.5 md:p-2.5 text-center font-mono text-stone-500">{item.age}</td>
+                          <td className="p-1.5 md:p-2.5 text-center font-bold text-stone-800 whitespace-nowrap">{item.year} {item.ganZhi}</td>
+                          <td className="p-1.5 md:p-2.5 text-center text-stone-600">{item.daYun || '-'}</td>
+                          <td className={`p-1.5 md:p-2.5 text-center font-bold ${item.close >= item.open ? 'text-green-700' : 'text-red-700'}`}>
                             {item.score}
                           </td>
-                          <td className="p-2.5 text-stone-600 text-justify text-xs leading-relaxed">
+                          <td className="p-1.5 md:p-2.5 text-stone-600 text-justify leading-relaxed min-w-[140px]">
                             {item.reason}
                           </td>
                         </tr>
@@ -506,7 +610,7 @@ const App: React.FC = () => {
       <footer className="w-full bg-stone-900 text-stone-400 py-8 mt-auto no-print">
         <div className="max-w-7xl mx-auto px-4 text-center text-sm">
           <p className="font-serif-sc tracking-[0.3em] text-stone-500 mb-2">人生K线</p>
-          <p>&copy; {new Date().getFullYear()} 仅供娱乐与文化研究，请勿迷信 · <a href="#admin" className="hover:text-stone-200 underline underline-offset-2">管理后台</a></p>
+          <p>&copy; {new Date().getFullYear()} 仅供娱乐与文化研究，请勿迷信</p>
         </div>
       </footer>
     </div>
