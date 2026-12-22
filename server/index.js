@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { computeBazi } from './bazi.js';
 import { SYSTEM_INSTRUCTION, buildUserPrompt, extractJson } from './prompt.js';
+import { createD1Client } from './d1.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -23,35 +24,138 @@ const MODEL_BASE_URL = (process.env.MODEL_BASE_URL || 'https://max.openai365.top
 const MODEL_NAME = process.env.MODEL_NAME || 'gemini-3-pro-preview';
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 
-// ---------- 记录存储（JSON 文件，零外部依赖，Node 20 兼容） ----------
-// DATA_DIR 可指向平台挂载的持久磁盘（如 Render Disk 的 /var/data）；
-// 默认写到系统临时目录（部署平台的应用目录通常是只读的）。
-// 数据用于后台审计，实例重建后可能丢失，如需长期保存请配置 DATA_DIR 指向持久磁盘。
+// ---------- 记录存储 ----------
+// 优先使用 Cloudflare D1（Serverless SQLite，持久化，重新部署不丢数据）；
+// 未配置 D1 凭证时回退到 JSON 文件（临时目录，实例重建后丢失，仅供本地调试）。
+const useD1 = !!(process.env.CF_ACCOUNT_ID && process.env.CF_D1_DATABASE_ID && process.env.CF_D1_API_TOKEN);
+const d1 = useD1 ? createD1Client({
+  accountId: process.env.CF_ACCOUNT_ID,
+  databaseId: process.env.CF_D1_DATABASE_ID,
+  token: process.env.CF_D1_API_TOKEN,
+}) : null;
+
 const dataDir = process.env.DATA_DIR || path.join(process.env.TMPDIR || '/tmp', 'lifekline-data');
 fs.mkdirSync(dataDir, { recursive: true });
 const dbFile = path.join(dataDir, 'submissions.json');
 
-const loadRows = () => {
-  try {
-    const rows = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
-    return Array.isArray(rows) ? rows : [];
-  } catch {
-    return [];
+const JSON_COLS = ['pillars', 'dayun', 'past_events', 'gps', 'result', 'geo'];
+const toDbRow = (rec) => ({
+  ...rec,
+  pillars: JSON.stringify(rec.pillars || []),
+  dayun: JSON.stringify(rec.dayun || []),
+  past_events: JSON.stringify(rec.past_events || []),
+  gps: rec.gps ? JSON.stringify(rec.gps) : null,
+  result: rec.result ? JSON.stringify(rec.result) : null,
+  geo: rec.geo ? JSON.stringify(rec.geo) : null,
+});
+const fromDbRow = (row) => {
+  if (!row) return row;
+  const out = { ...row };
+  for (const col of JSON_COLS) {
+    try {
+      out[col] = row[col] ? JSON.parse(row[col]) : (col === 'result' || col === 'gps' || col === 'geo' ? null : []);
+    } catch {
+      out[col] = col === 'result' || col === 'gps' || col === 'geo' ? null : [];
+    }
   }
+  return out;
 };
 
-let nextId = loadRows().reduce((max, r) => Math.max(max, r.id || 0), 0) + 1;
+// ---------- JSON 文件后端（回退） ----------
+const jsonStore = {
+  loadRows() {
+    try {
+      const rows = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  },
+  saveRows(rows) {
+    fs.writeFileSync(dbFile, JSON.stringify(rows), 'utf8');
+  },
+};
+let nextId = jsonStore.loadRows().reduce((max, r) => Math.max(max, r.id || 0), 0) + 1;
 
-const addSubmission = (rec) => {
-  const rows = loadRows();
-  const row = {
-    id: nextId++,
-    created_at: new Date().toLocaleString('sv-SE'), // YYYY-MM-DD HH:mm:ss
-    ...rec,
-  };
+// ---------- 统一存储接口（async） ----------
+const initStore = async () => {
+  if (!useD1) return;
+  await d1.query(`
+    CREATE TABLE IF NOT EXISTS submissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      name TEXT, gender TEXT, birth_date TEXT, birth_time TEXT, birth_place TEXT,
+      pillars TEXT, dayun TEXT, past_events TEXT, gps TEXT,
+      result TEXT, status TEXT, error TEXT,
+      ip TEXT, geo TEXT, user_agent TEXT
+    )
+  `);
+};
+
+const addSubmission = async (rec) => {
+  const createdAt = new Date().toLocaleString('sv-SE'); // YYYY-MM-DD HH:mm:ss
+  if (useD1) {
+    const r = toDbRow(rec);
+    const res = await d1.query(
+      `INSERT INTO submissions (created_at, name, gender, birth_date, birth_time, birth_place, pillars, dayun, past_events, gps, result, status, error, ip, geo, user_agent)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [createdAt, r.name, r.gender, r.birth_date, r.birth_time, r.birth_place, r.pillars, r.dayun, r.past_events, r.gps, r.result, r.status, r.error, r.ip, r.geo, r.user_agent]
+    );
+    return res.meta?.last_row_id ?? null;
+  }
+  const rows = jsonStore.loadRows();
+  const row = { id: nextId++, created_at: createdAt, ...rec };
   rows.push(row);
-  fs.writeFileSync(dbFile, JSON.stringify(rows), 'utf8');
+  jsonStore.saveRows(rows);
   return row.id;
+};
+
+const listSubmissions = async () => {
+  if (useD1) {
+    const res = await d1.query(
+      `SELECT id, created_at, name, gender, birth_date, birth_time, birth_place, pillars, status, error, ip, geo
+       FROM submissions ORDER BY id DESC LIMIT 500`
+    );
+    return (res.results || []).map(fromDbRow);
+  }
+  return jsonStore.loadRows()
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 500)
+    .map(({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars, status, error, ip, geo }) =>
+      ({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars: pillars || [], status, error, ip, geo: geo || null }));
+};
+
+const getSubmission = async (id) => {
+  if (useD1) {
+    const res = await d1.query('SELECT * FROM submissions WHERE id = ?', [Number(id)]);
+    return fromDbRow((res.results || [])[0] || null);
+  }
+  return jsonStore.loadRows().find(r => r.id === Number(id)) || null;
+};
+
+const deleteSubmission = async (id) => {
+  if (useD1) {
+    const res = await d1.query('DELETE FROM submissions WHERE id = ?', [Number(id)]);
+    return (res.meta?.changes || 0) > 0;
+  }
+  const rows = jsonStore.loadRows();
+  if (!rows.some(r => r.id === Number(id))) return false;
+  jsonStore.saveRows(rows.filter(r => r.id !== Number(id)));
+  return true;
+};
+
+// 统计（基于列表数据在 JS 侧聚合，两种后端通用）
+const statsSubmissions = async () => {
+  const rows = await listSubmissions();
+  const todayStr = new Date().toLocaleString('sv-SE').slice(0, 10);
+  const byStatus = {};
+  rows.forEach(r => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
+  return {
+    total: rows.length,
+    today: rows.filter(r => (r.created_at || '').startsWith(todayStr)).length,
+    byStatus,
+    lastAt: rows.length ? rows[0].created_at : null,
+  };
 };
 
 // ---------- Express ----------
@@ -86,9 +190,9 @@ const lookupGeo = async (ip) => {
   }
 };
 
-const saveSubmission = (input, bazi, meta, status, result, error, geo) => {
+const saveSubmission = async (input, bazi, meta, status, result, error, geo) => {
   try {
-    return addSubmission({
+    return await addSubmission({
       name: input.name, gender: input.gender,
       birth_date: input.birthDate,
       birth_time: input.birthTime,
@@ -147,11 +251,11 @@ const runAnalysis = async (input, bazi, meta) => {
     }
     const result = { ...parsed, bazi: Array.isArray(parsed.bazi) && parsed.bazi.length ? parsed.bazi : bazi.pillars };
 
-    saveSubmission(input, bazi, meta, 'ok', result, null, geo);
+    await saveSubmission(input, bazi, meta, 'ok', result, null, geo);
     return result;
   } catch (err) {
     console.error('分析失败:', err);
-    saveSubmission(input, bazi, meta, 'error', null, err.message, geo);
+    await saveSubmission(input, bazi, meta, 'error', null, err.message, geo);
     throw err;
   }
 };
@@ -237,53 +341,54 @@ const requireAdmin = (req, res, next) => {
 };
 
 // 列表（不含完整结果，避免响应过大）
-app.get('/api/admin/submissions', requireAdmin, (req, res) => {
-  const rows = loadRows()
-    .sort((a, b) => b.id - a.id)
-    .slice(0, 500)
-    .map(({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars, status, error, ip, geo }) =>
-      ({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars: pillars || [], status, error, ip, geo: geo || null }));
-  res.json(rows);
+app.get('/api/admin/submissions', requireAdmin, async (req, res) => {
+  try {
+    res.json(await listSubmissions());
+  } catch (e) {
+    res.status(500).json({ error: `读取失败: ${e.message}` });
+  }
 });
 
 // 统计概览 + 服务端配置状态（Key 脱敏，仅用于确认是否生效）
-app.get('/api/admin/stats', requireAdmin, (req, res) => {
-  const rows = loadRows();
-  const todayStr = new Date().toLocaleString('sv-SE').slice(0, 10); // YYYY-MM-DD
-  const byStatus = {};
-  rows.forEach(r => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
-  const lastId = rows.reduce((m, r) => Math.max(m, r.id || 0), 0);
-  const lastRow = rows.find(r => r.id === lastId);
-
-  res.json({
-    total: rows.length,
-    today: rows.filter(r => (r.created_at || '').startsWith(todayStr)).length,
-    byStatus,
-    lastAt: lastRow ? lastRow.created_at : null,
-    server: {
-      modelName: MODEL_NAME,
-      modelBaseUrl: MODEL_BASE_URL,
-      // 脱敏显示，仅用于确认配置是否生效
-      apiKeyConfigured: !!MODEL_API_KEY,
-      apiKeyMasked: MODEL_API_KEY ? `${MODEL_API_KEY.slice(0, 3)}••••${MODEL_API_KEY.slice(-4)}` : null,
-    },
-  });
+app.get('/api/admin/stats', requireAdmin, async (req, res) => {
+  try {
+    const stats = await statsSubmissions();
+    res.json({
+      ...stats,
+      server: {
+        modelName: MODEL_NAME,
+        modelBaseUrl: MODEL_BASE_URL,
+        storage: useD1 ? 'cloudflare-d1' : 'json-file',
+        // 脱敏显示，仅用于确认配置是否生效
+        apiKeyConfigured: !!MODEL_API_KEY,
+        apiKeyMasked: MODEL_API_KEY ? `${MODEL_API_KEY.slice(0, 3)}••••${MODEL_API_KEY.slice(-4)}` : null,
+      },
+    });
+  } catch (e) {
+    res.status(500).json({ error: `读取失败: ${e.message}` });
+  }
 });
 
 // 详情（含完整结果）
-app.get('/api/admin/submissions/:id', requireAdmin, (req, res) => {
-  const row = loadRows().find(r => r.id === Number(req.params.id));
-  if (!row) return res.status(404).json({ error: '记录不存在' });
-  res.json(row);
+app.get('/api/admin/submissions/:id', requireAdmin, async (req, res) => {
+  try {
+    const row = await getSubmission(req.params.id);
+    if (!row) return res.status(404).json({ error: '记录不存在' });
+    res.json(row);
+  } catch (e) {
+    res.status(500).json({ error: `读取失败: ${e.message}` });
+  }
 });
 
 // 删除记录
-app.delete('/api/admin/submissions/:id', requireAdmin, (req, res) => {
-  const rows = loadRows();
-  const id = Number(req.params.id);
-  if (!rows.some(r => r.id === id)) return res.status(404).json({ error: '记录不存在' });
-  fs.writeFileSync(dbFile, JSON.stringify(rows.filter(r => r.id !== id)), 'utf8');
-  res.json({ ok: true });
+app.delete('/api/admin/submissions/:id', requireAdmin, async (req, res) => {
+  try {
+    const ok = await deleteSubmission(req.params.id);
+    if (!ok) return res.status(404).json({ error: '记录不存在' });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: `删除失败: ${e.message}` });
+  }
 });
 
 // ---------- 静态资源（生产模式：托管 dist） ----------
@@ -299,8 +404,18 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`✦ 人生K线服务已启动: http://localhost:${PORT}`);
+app.listen(PORT, async () => {
+  console.log(`✦ 人生排盘服务已启动: http://localhost:${PORT}`);
   console.log(`  模型接口: ${MODEL_API_KEY ? '已配置 (' + MODEL_NAME + ')' : '未配置（/api/analyze 将返回 503）'}`);
   console.log(`  后台管理: ${ADMIN_TOKEN ? '已启用，访问 /#admin' : '未启用（缺少 ADMIN_TOKEN）'}`);
+  console.log(`  存储: ${useD1 ? 'Cloudflare D1（持久化）' : 'JSON 文件（临时）'}`);
+  // D1 建表（幂等）
+  if (useD1) {
+    try {
+      await initStore();
+      console.log('  D1 数据表已就绪');
+    } catch (e) {
+      console.error('  D1 初始化失败:', e.message);
+    }
+  }
 });
