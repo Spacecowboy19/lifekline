@@ -30,7 +30,7 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
     birthPlace: '',
   });
   const [pastEvents, setPastEvents] = useState<PastEvent[]>([]);
-  const [formErrors, setFormErrors] = useState<{ name?: string, birthDate?: string, birthTime?: string }>({});
+  const [formErrors, setFormErrors] = useState<{ name?: string, birthDate?: string, birthTime?: string, birthPlace?: string }>({});
   const [locating, setLocating] = useState(false);
   const [locateMsg, setLocateMsg] = useState<string | null>(null);
 
@@ -131,6 +131,7 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
     if (!formData.name.trim()) errors.name = '请输入姓名';
     if (!birthDate) errors.birthDate = '请选择完整的出生年月日';
     if (!formData.timeUnknown && !birthTime) errors.birthTime = '请选择出生时间，或勾选「时辰不详」';
+    if (!formData.birthPlace.trim()) errors.birthPlace = '请填写或定位所在地';
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -292,7 +293,7 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
           <div>
             <label className="block text-xs font-bold text-stone-600 mb-1">
               <MapPin className="w-3 h-3 inline mr-1" />
-              所在地 <span className="font-normal text-stone-400">(地域格局，可选，用于真太阳时)</span>
+              所在地 <span className="text-[#9d2235]">*</span> <span className="font-normal text-stone-400">(地域格局，用于真太阳时)</span>
             </label>
             <input
               type="text"
@@ -300,8 +301,9 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
               value={formData.birthPlace}
               onChange={handleChange}
               placeholder="如: 上海 / 四川成都，或点击下方按钮定位"
-              className={inputClass()}
+              className={inputClass(formErrors.birthPlace)}
             />
+            {formErrors.birthPlace && <p className="text-red-500 text-xs mt-1">{formErrors.birthPlace}</p>}
             <button
               type="button"
               onClick={handleLocate}
