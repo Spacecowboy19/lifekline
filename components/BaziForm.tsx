@@ -294,39 +294,50 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
           )}
           <div className="space-y-2">
             {pastEvents.map((ev, i) => (
-              <div key={i} className="flex gap-2 items-center">
-                <select
-                  value={ev.year}
-                  onChange={(e) => updateEvent(i, { year: e.target.value })}
-                  className={`${inputClass()} w-24 shrink-0`}
-                >
-                  <option value="">年份</option>
-                  {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-                <select
-                  value={ev.fortune}
-                  onChange={(e) => updateEvent(i, { fortune: e.target.value as '吉' | '凶' })}
-                  className={`${inputClass()} w-16 shrink-0 ${ev.fortune === '吉' ? 'text-green-700' : 'text-red-700'}`}
-                >
-                  <option value="吉">吉</option>
-                  <option value="凶">凶</option>
-                </select>
+              <div key={i} className="bg-white border border-stone-200 rounded-lg p-2.5 space-y-2">
+                {/* 第一行：年份 + 吉凶 + 删除 */}
+                <div className="flex gap-2 items-center">
+                  <select
+                    value={ev.year}
+                    onChange={(e) => updateEvent(i, { year: e.target.value })}
+                    className={`${inputClass()} flex-1 min-w-0`}
+                  >
+                    <option value="">选择年份</option>
+                    {YEARS.map(y => <option key={y} value={y}>{y}年</option>)}
+                  </select>
+                  <div className="flex bg-stone-100 rounded-lg p-0.5 border border-stone-200 shrink-0">
+                    {(['吉', '凶'] as const).map(f => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => updateEvent(i, { fortune: f })}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${ev.fortune === f
+                          ? f === '吉' ? 'bg-green-600 text-white shadow-sm' : 'bg-red-600 text-white shadow-sm'
+                          : 'text-stone-400 hover:text-stone-600'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeEvent(i)}
+                    className="p-1.5 text-stone-300 hover:text-red-600 shrink-0"
+                    title="删除"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+                {/* 第二行：事件描述 */}
                 <input
                   type="text"
                   value={ev.text || ''}
                   onChange={(e) => updateEvent(i, { text: e.target.value })}
-                  placeholder="事件（可选）"
+                  placeholder="事件描述（可选），如：升学 / 结婚 / 升职 / 伤病"
                   maxLength={30}
                   className={inputClass()}
                 />
-                <button
-                  type="button"
-                  onClick={() => removeEvent(i)}
-                  className="p-1.5 text-stone-400 hover:text-red-600 shrink-0"
-                  title="删除"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
               </div>
             ))}
           </div>
@@ -368,7 +379,7 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
           ) : (
             <>
               <Sparkles className="h-5 w-5" />
-              <span>生成人生K线</span>
+              <span>生成人生排盘</span>
             </>
           )}
         </button>
