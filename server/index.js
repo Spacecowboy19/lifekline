@@ -58,47 +58,35 @@ const addSubmission = (rec) => {
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 
-// 生成接口：排盘 → 调模型（或演示兜底）→ 入库 → 返回
-app.post('/api/analyze', async (req, res) => {
-  const { name = '', gender, birthDate, birthTime = '12:00', birthPlace = '' } = req.body || {};
+// ---------- 异步任务队列（内存） ----------
+// 平台网关约 30s 请求超时，而模型生成约 1-3 分钟：
+// 提交后立即返回 jobId，前端轮询结果，绕开网关超时限制。
+const jobs = new Map(); // jobId -> { status, result?, error?, createdAt }
+let nextJobSeq = 1;
 
-  if (!birthDate || !gender) {
-    return res.status(400).json({ error: '缺少必填字段：出生日期或性别' });
-  }
-
-  // 未配置模型 Key 时直接拒绝，不返回演示数据
-  if (!MODEL_API_KEY) {
-    return res.status(503).json({ error: '服务维护中：模型接口尚未配置，请稍后再试' });
-  }
-
-  const meta = { ip: req.ip || '', ua: req.headers['user-agent'] || '' };
-  let bazi = null;
-
-  const save = (status, result, error) => {
-    try {
-      return addSubmission({
-        name, gender,
-        birth_date: birthDate,
-        birth_time: birthTime,
-        birth_place: birthPlace,
-        pillars: bazi ? bazi.pillars : [],
-        dayun: bazi ? bazi.daYunList : [],
-        result: result || null,
-        status,
-        error: error || null,
-        ip: meta.ip,
-        user_agent: meta.ua,
-      });
-    } catch (e) {
-      console.error('入库失败:', e);
-      return null;
-    }
-  };
-
+const saveSubmission = (input, bazi, meta, status, result, error) => {
   try {
-    // 服务端重新排盘，保证数据可信
-    bazi = computeBazi(birthDate, birthTime, gender);
+    return addSubmission({
+      name: input.name, gender: input.gender,
+      birth_date: input.birthDate,
+      birth_time: input.birthTime,
+      birth_place: input.birthPlace,
+      pillars: bazi ? bazi.pillars : [],
+      dayun: bazi ? bazi.daYunList : [],
+      result: result || null,
+      status,
+      error: error || null,
+      ip: meta.ip,
+      user_agent: meta.ua,
+    });
+  } catch (e) {
+    console.error('入库失败:', e);
+    return null;
+  }
+};
 
+const runAnalysis = async (input, bazi, meta) => {
+  try {
     const resp = await fetch(`${MODEL_BASE_URL}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -109,7 +97,7 @@ app.post('/api/analyze', async (req, res) => {
         model: MODEL_NAME,
         messages: [
           { role: 'system', content: SYSTEM_INSTRUCTION + '\n\n请务必只返回纯JSON格式数据，不要包含任何markdown代码块标记。' },
-          { role: 'user', content: buildUserPrompt({ name, gender, birthDate, birthTime, birthPlace }, bazi) }
+          { role: 'user', content: buildUserPrompt(input, bazi) }
         ],
         temperature: 1, // kimi 等模型仅允许 temperature=1
         max_tokens: 30000
@@ -130,13 +118,64 @@ app.post('/api/analyze', async (req, res) => {
     }
     const result = { ...parsed, bazi: Array.isArray(parsed.bazi) && parsed.bazi.length ? parsed.bazi : bazi.pillars };
 
-    const id = save('ok', result, null);
-    res.json({ ...result, _meta: { id, mode: 'ok' } });
+    saveSubmission(input, bazi, meta, 'ok', result, null);
+    return result;
   } catch (err) {
     console.error('分析失败:', err);
-    save('error', null, err.message);
-    res.status(500).json({ error: err.message || '服务器内部错误' });
+    saveSubmission(input, bazi, meta, 'error', null, err.message);
+    throw err;
   }
+};
+
+// 提交生成任务：排盘 → 立即返回 jobId → 后台调用模型 → 入库
+app.post('/api/analyze', (req, res) => {
+  const { name = '', gender, birthDate, birthTime = '12:00', birthPlace = '' } = req.body || {};
+
+  if (!birthDate || !gender) {
+    return res.status(400).json({ error: '缺少必填字段：出生日期或性别' });
+  }
+
+  // 未配置模型 Key 时直接拒绝，不返回演示数据
+  if (!MODEL_API_KEY) {
+    return res.status(503).json({ error: '服务维护中：模型接口尚未配置，请稍后再试' });
+  }
+
+  // 服务端重新排盘，保证数据可信
+  let bazi;
+  try {
+    bazi = computeBazi(birthDate, birthTime, gender);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+
+  const jobId = `job_${Date.now()}_${nextJobSeq++}`;
+  jobs.set(jobId, { status: 'pending', createdAt: Date.now() });
+  // 清理 1 小时前的任务
+  for (const [id, job] of jobs) {
+    if (Date.now() - job.createdAt > 3600_000) jobs.delete(id);
+  }
+
+  const meta = { ip: req.ip || '', ua: req.headers['user-agent'] || '' };
+  runAnalysis({ name, gender, birthDate, birthTime, birthPlace }, bazi, meta)
+    .then(result => jobs.set(jobId, { status: 'done', result, createdAt: Date.now() }))
+    .catch(err => jobs.set(jobId, { status: 'error', error: err.message || '服务器内部错误', createdAt: Date.now() }));
+
+  res.status(202).json({ jobId });
+});
+
+// 轮询任务结果
+app.get('/api/analyze/result/:jobId', (req, res) => {
+  const job = jobs.get(req.params.jobId);
+  if (!job) {
+    return res.status(404).json({ error: '任务不存在或已过期，请重新提交' });
+  }
+  if (job.status === 'pending') {
+    return res.json({ status: 'pending' });
+  }
+  if (job.status === 'error') {
+    return res.status(500).json({ error: job.error });
+  }
+  res.json({ status: 'done', ...job.result });
 });
 
 // ---------- 后台管理 ----------
