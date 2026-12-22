@@ -55,7 +55,7 @@ npm start                      # 启动服务：托管前端 + API + 后台
 
 访问 `http://你的域名` 使用排盘，访问 `http://你的域名/#admin` 进入后台管理。
 
-访客数据存储在服务器的 `data/submissions.db`（SQLite，Node 内置驱动，零外部数据库依赖）；如需持久化，请确保部署平台挂载持久磁盘。
+访客数据存储在服务器的 SQLite 文件（默认 `data/submissions.db`，可用 `DATA_DIR` 环境变量改路径）。**注意：Render / Railway 等平台的实例文件系统是临时的，不挂持久磁盘的话，重新部署后数据会丢失**——请在平台创建持久磁盘（如 Render Disk 挂载到 `/var/data`）并设置 `DATA_DIR=/var/data`；VPS 部署则无需额外操作。
 
 ---
 

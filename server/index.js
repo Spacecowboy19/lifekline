@@ -23,7 +23,8 @@ const MODEL_NAME = process.env.MODEL_NAME || 'gemini-3-pro-preview';
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 
 // ---------- SQLite 存储（Node 内置 node:sqlite，零外部依赖） ----------
-const dataDir = path.join(ROOT, 'data');
+// DATA_DIR 可指向平台挂载的持久磁盘（如 Render Disk 的 /var/data），默认项目内 data/
+const dataDir = process.env.DATA_DIR || path.join(ROOT, 'data');
 fs.mkdirSync(dataDir, { recursive: true });
 const db = new DatabaseSync(path.join(dataDir, 'submissions.db'));
 db.exec(`
