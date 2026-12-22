@@ -62,6 +62,11 @@ app.post('/api/analyze', async (req, res) => {
     return res.status(400).json({ error: '缺少必填字段：出生日期或性别' });
   }
 
+  // 未配置模型 Key 时直接拒绝，不返回演示数据
+  if (!MODEL_API_KEY) {
+    return res.status(503).json({ error: '服务维护中：模型接口尚未配置，请稍后再试' });
+  }
+
   const meta = { ip: req.ip || '', ua: req.headers['user-agent'] || '' };
   let bazi = null;
 
@@ -85,49 +90,39 @@ app.post('/api/analyze', async (req, res) => {
     // 服务端重新排盘，保证数据可信
     bazi = computeBazi(birthDate, birthTime, gender);
 
-    let result;
-    let status = 'ok';
+    const resp = await fetch(`${MODEL_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${MODEL_API_KEY.trim()}`
+      },
+      body: JSON.stringify({
+        model: MODEL_NAME,
+        messages: [
+          { role: 'system', content: SYSTEM_INSTRUCTION + '\n\n请务必只返回纯JSON格式数据，不要包含任何markdown代码块标记。' },
+          { role: 'user', content: buildUserPrompt({ name, gender, birthDate, birthTime, birthPlace }, bazi) }
+        ],
+        temperature: 1, // kimi 等模型仅允许 temperature=1
+        max_tokens: 30000
+      })
+    });
 
-    if (!MODEL_API_KEY) {
-      // 未配置模型 Key 时返回演示数据，便于部署前后联调
-      const mock = JSON.parse(fs.readFileSync(path.join(ROOT, 'mock-data.json'), 'utf8'));
-      result = { ...mock, bazi: bazi.pillars };
-      status = 'demo';
-    } else {
-      const resp = await fetch(`${MODEL_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${MODEL_API_KEY.trim()}`
-        },
-        body: JSON.stringify({
-          model: MODEL_NAME,
-          messages: [
-            { role: 'system', content: SYSTEM_INSTRUCTION + '\n\n请务必只返回纯JSON格式数据，不要包含任何markdown代码块标记。' },
-            { role: 'user', content: buildUserPrompt({ name, gender, birthDate, birthTime, birthPlace }, bazi) }
-          ],
-          temperature: 0.7,
-          max_tokens: 30000
-        })
-      });
-
-      if (!resp.ok) {
-        throw new Error(`模型接口请求失败: ${resp.status} - ${await resp.text()}`);
-      }
-
-      const jsonResult = await resp.json();
-      const content = jsonResult.choices?.[0]?.message?.content;
-      if (!content) throw new Error('模型未返回任何内容');
-
-      const parsed = JSON.parse(extractJson(content));
-      if (!Array.isArray(parsed.chartPoints)) {
-        throw new Error('模型返回的数据格式不正确（缺失 chartPoints）');
-      }
-      result = { ...parsed, bazi: Array.isArray(parsed.bazi) && parsed.bazi.length ? parsed.bazi : bazi.pillars };
+    if (!resp.ok) {
+      throw new Error(`模型接口请求失败: ${resp.status} - ${await resp.text()}`);
     }
 
-    const id = save(status, result, null);
-    res.json({ ...result, _meta: { id, mode: status } });
+    const jsonResult = await resp.json();
+    const content = jsonResult.choices?.[0]?.message?.content;
+    if (!content) throw new Error('模型未返回任何内容');
+
+    const parsed = JSON.parse(extractJson(content));
+    if (!Array.isArray(parsed.chartPoints)) {
+      throw new Error('模型返回的数据格式不正确（缺失 chartPoints）');
+    }
+    const result = { ...parsed, bazi: Array.isArray(parsed.bazi) && parsed.bazi.length ? parsed.bazi : bazi.pillars };
+
+    const id = save('ok', result, null);
+    res.json({ ...result, _meta: { id, mode: 'ok' } });
   } catch (err) {
     console.error('分析失败:', err);
     save('error', null, err.message);
