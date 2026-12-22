@@ -73,6 +73,7 @@ const saveSubmission = (input, bazi, meta, status, result, error) => {
       birth_place: input.birthPlace,
       pillars: bazi ? bazi.pillars : [],
       dayun: bazi ? bazi.daYunList : [],
+      past_events: Array.isArray(input.pastEvents) ? input.pastEvents : [],
       result: result || null,
       status,
       error: error || null,
@@ -130,11 +131,21 @@ const runAnalysis = async (input, bazi, meta) => {
 
 // 提交生成任务：排盘 → 立即返回 jobId → 后台调用模型 → 入库
 app.post('/api/analyze', (req, res) => {
-  const { name = '', gender, birthDate, birthTime = '12:00', birthPlace = '' } = req.body || {};
+  const { name = '', gender, birthDate, birthTime = '12:00', birthPlace = '', pastEvents = [] } = req.body || {};
 
   if (!birthDate || !gender) {
     return res.status(400).json({ error: '缺少必填字段：出生日期或性别' });
   }
+
+  // 清洗过往大事：仅保留合法年份，最多 10 条
+  const cleanEvents = (Array.isArray(pastEvents) ? pastEvents : [])
+    .filter(e => e && /^\d{4}$/.test(String(e.year)))
+    .slice(0, 10)
+    .map(e => ({
+      year: String(e.year),
+      fortune: e.fortune === '凶' ? '凶' : '吉',
+      text: typeof e.text === 'string' ? e.text.slice(0, 50) : '',
+    }));
 
   // 未配置模型 Key 时直接拒绝，不返回演示数据
   if (!MODEL_API_KEY) {
@@ -157,7 +168,7 @@ app.post('/api/analyze', (req, res) => {
   }
 
   const meta = { ip: req.ip || '', ua: req.headers['user-agent'] || '' };
-  runAnalysis({ name, gender, birthDate, birthTime, birthPlace }, bazi, meta)
+  runAnalysis({ name, gender, birthDate, birthTime, birthPlace, pastEvents: cleanEvents }, bazi, meta)
     .then(result => jobs.set(jobId, { status: 'done', result, createdAt: Date.now() }))
     .catch(err => jobs.set(jobId, { status: 'error', error: err.message || '服务器内部错误', createdAt: Date.now() }));
 

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { UserInput, Gender } from '../types';
+import { UserInput, Gender, PastEvent } from '../types';
 import { computeBazi, getHourBranch } from '../utils/bazi';
-import { Loader2, Sparkles, MapPin, Clock, CalendarDays } from 'lucide-react';
+import { Loader2, Sparkles, MapPin, Clock, CalendarDays, Plus, Trash2, History } from 'lucide-react';
 
 interface BaziFormProps {
   onSubmit: (data: UserInput) => void;
@@ -9,51 +9,94 @@ interface BaziFormProps {
 }
 
 const PILLAR_LABELS = ['年柱', '月柱', '日柱', '时柱'];
+const CURRENT_YEAR = new Date().getFullYear();
+const YEARS = Array.from({ length: CURRENT_YEAR - 1900 + 1 }, (_, i) => CURRENT_YEAR - i);
+const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const MINUTES = Array.from({ length: 60 }, (_, i) => i);
+
+const pad = (n: number | string) => String(n).padStart(2, '0');
 
 const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
   const [formData, setFormData] = useState({
     name: '',
     gender: Gender.MALE,
-    birthDate: '',
-    birthTime: '',
+    birthYear: '',
+    birthMonth: '',
+    birthDay: '',
+    birthHour: '',
+    birthMinute: '',
     timeUnknown: false,
     birthPlace: '',
   });
+  const [pastEvents, setPastEvents] = useState<PastEvent[]>([]);
+  const [formErrors, setFormErrors] = useState<{ name?: string, birthDate?: string, birthTime?: string }>({});
 
-  const [formErrors, setFormErrors] = useState<{ birthDate?: string, birthTime?: string }>({});
+  const birthDate = formData.birthYear && formData.birthMonth && formData.birthDay
+    ? `${formData.birthYear}-${pad(formData.birthMonth)}-${pad(formData.birthDay)}`
+    : '';
+  const birthTime = formData.birthHour !== '' && formData.birthMinute !== ''
+    ? `${pad(formData.birthHour)}:${pad(formData.birthMinute)}`
+    : '';
+
+  // 当月天数（联动年月，自动处理闰月）
+  const daysInMonth = useMemo(() => {
+    if (!formData.birthYear || !formData.birthMonth) return 31;
+    return new Date(Number(formData.birthYear), Number(formData.birthMonth), 0).getDate();
+  }, [formData.birthYear, formData.birthMonth]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-    setFormErrors(prev => ({ ...prev, [name]: undefined }));
+    setFormData((prev) => {
+      const next = { ...prev, [name]: value };
+      // 日期超出当月天数时自动收敛（如 2 月 31 日 → 28/29 日）
+      if ((name === 'birthYear' || name === 'birthMonth') && next.birthDay) {
+        const maxDay = new Date(Number(next.birthYear || CURRENT_YEAR), Number(next.birthMonth || 1), 0).getDate();
+        if (Number(next.birthDay) > maxDay) next.birthDay = String(maxDay);
+      }
+      return next;
+    });
+    setFormErrors(prev => ({ ...prev, [name]: undefined, birthDate: undefined }));
+  };
+
+  // 过往大事
+  const addEvent = () => {
+    if (pastEvents.length >= 10) return;
+    setPastEvents([...pastEvents, { year: '', fortune: '吉', text: '' }]);
+  };
+  const removeEvent = (index: number) => {
+    setPastEvents(pastEvents.filter((_, i) => i !== index));
+  };
+  const updateEvent = (index: number, patch: Partial<PastEvent>) => {
+    setPastEvents(pastEvents.map((ev, i) => i === index ? { ...ev, ...patch } : ev));
   };
 
   // 实时命盘预览：日期时间填写完整后自动排盘
   const preview = useMemo(() => {
-    if (!formData.birthDate) return null;
-    const time = formData.timeUnknown ? '12:00' : formData.birthTime;
+    if (!birthDate) return null;
+    const time = formData.timeUnknown ? '12:00' : birthTime;
     if (!time) return null;
     try {
-      return computeBazi(formData.birthDate, time, formData.gender);
+      return computeBazi(birthDate, time, formData.gender);
     } catch {
       return null;
     }
-  }, [formData.birthDate, formData.birthTime, formData.timeUnknown, formData.gender]);
+  }, [birthDate, birthTime, formData.timeUnknown, formData.gender]);
 
   // 当前所选时间对应的时辰
   const hourBranch = useMemo(() => {
     if (formData.timeUnknown) return '午';
-    if (!formData.birthTime) return null;
-    const hour = parseInt(formData.birthTime.split(':')[0]);
-    return Number.isNaN(hour) ? null : getHourBranch(hour);
-  }, [formData.birthTime, formData.timeUnknown]);
+    if (formData.birthHour === '') return null;
+    return getHourBranch(Number(formData.birthHour));
+  }, [formData.birthHour, formData.timeUnknown]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     const errors: typeof formErrors = {};
-    if (!formData.birthDate) errors.birthDate = '请选择出生日期';
-    if (!formData.timeUnknown && !formData.birthTime) errors.birthTime = '请选择出生时间，或勾选「时辰不详」';
+    if (!formData.name.trim()) errors.name = '请输入姓名';
+    if (!birthDate) errors.birthDate = '请选择完整的出生年月日';
+    if (!formData.timeUnknown && !birthTime) errors.birthTime = '请选择出生时间，或勾选「时辰不详」';
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -61,11 +104,12 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
     }
 
     onSubmit({
-      name: formData.name,
+      name: formData.name.trim(),
       gender: formData.gender,
-      birthDate: formData.birthDate,
-      birthTime: formData.timeUnknown ? '12:00' : formData.birthTime,
+      birthDate,
+      birthTime: formData.timeUnknown ? '12:00' : birthTime,
       birthPlace: formData.birthPlace,
+      pastEvents: pastEvents.filter(ev => ev.year),
     });
   };
 
@@ -90,15 +134,16 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
         {/* Name & Gender */}
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1.5">姓名 <span className="text-stone-400 text-xs">(可选)</span></label>
+            <label className="block text-sm font-medium text-stone-700 mb-1.5">姓名 <span className="text-[#9d2235]">*</span></label>
             <input
               type="text"
               name="name"
               value={formData.name}
               onChange={handleChange}
-              className={inputClass()}
-              placeholder="姓名"
+              className={inputClass(formErrors.name)}
+              placeholder="姓名（必填）"
             />
+            {formErrors.name && <p className="text-red-500 text-xs mt-1">{formErrors.name}</p>}
           </div>
           <div>
             <label className="block text-sm font-medium text-stone-700 mb-1.5">性别</label>
@@ -134,36 +179,70 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
             <span>生辰信息 (必填)</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 mb-4">
-            <div>
-              <label className="block text-xs font-bold text-stone-600 mb-1">出生日期 (阳历)</label>
-              <input
-                type="date"
-                name="birthDate"
-                required
-                min="1900-01-01"
-                max="2100-12-31"
-                value={formData.birthDate}
+          {/* 年月日下拉直选（移动端友好） */}
+          <div className="mb-4">
+            <label className="block text-xs font-bold text-stone-600 mb-1">出生日期 (阳历)</label>
+            <div className="grid grid-cols-3 gap-2">
+              <select
+                name="birthYear"
+                value={formData.birthYear}
                 onChange={handleChange}
                 className={inputClass(formErrors.birthDate)}
-              />
-              {formErrors.birthDate && <p className="text-red-500 text-xs mt-1">{formErrors.birthDate}</p>}
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-stone-600 mb-1">
-                <Clock className="w-3 h-3 inline mr-1" />
-                出生时间 {hourBranch && <span className="text-amber-800 font-normal">({hourBranch}时)</span>}
-              </label>
-              <input
-                type="time"
-                name="birthTime"
-                disabled={formData.timeUnknown}
-                value={formData.birthTime}
+              >
+                <option value="">年</option>
+                {YEARS.map(y => <option key={y} value={y}>{y}年</option>)}
+              </select>
+              <select
+                name="birthMonth"
+                value={formData.birthMonth}
                 onChange={handleChange}
-                className={`${inputClass(formErrors.birthTime)} disabled:bg-stone-100 disabled:text-stone-400`}
-              />
-              {formErrors.birthTime && <p className="text-red-500 text-xs mt-1">{formErrors.birthTime}</p>}
+                className={inputClass(formErrors.birthDate)}
+              >
+                <option value="">月</option>
+                {MONTHS.map(m => <option key={m} value={m}>{m}月</option>)}
+              </select>
+              <select
+                name="birthDay"
+                value={formData.birthDay}
+                onChange={handleChange}
+                className={inputClass(formErrors.birthDate)}
+              >
+                <option value="">日</option>
+                {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(d => <option key={d} value={d}>{d}日</option>)}
+              </select>
             </div>
+            {formErrors.birthDate && <p className="text-red-500 text-xs mt-1">{formErrors.birthDate}</p>}
+          </div>
+
+          {/* 时分下拉直选 */}
+          <div className="mb-4">
+            <label className="block text-xs font-bold text-stone-600 mb-1">
+              <Clock className="w-3 h-3 inline mr-1" />
+              出生时间 {hourBranch && <span className="text-amber-800 font-normal">({hourBranch}时)</span>}
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                name="birthHour"
+                value={formData.birthHour}
+                onChange={handleChange}
+                disabled={formData.timeUnknown}
+                className={`${inputClass(formErrors.birthTime)} disabled:bg-stone-100 disabled:text-stone-400`}
+              >
+                <option value="">时</option>
+                {HOURS.map(h => <option key={h} value={h}>{pad(h)}时</option>)}
+              </select>
+              <select
+                name="birthMinute"
+                value={formData.birthMinute}
+                onChange={handleChange}
+                disabled={formData.timeUnknown}
+                className={`${inputClass(formErrors.birthTime)} disabled:bg-stone-100 disabled:text-stone-400`}
+              >
+                <option value="">分</option>
+                {MINUTES.map(m => <option key={m} value={m}>{pad(m)}分</option>)}
+              </select>
+            </div>
+            {formErrors.birthTime && <p className="text-red-500 text-xs mt-1">{formErrors.birthTime}</p>}
           </div>
 
           <label className="flex items-center gap-2 text-xs text-stone-500 mb-4 cursor-pointer select-none">
@@ -189,6 +268,67 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
               placeholder="如: 上海 / 四川成都"
               className={inputClass()}
             />
+          </div>
+        </div>
+
+        {/* 过往大事（选填，校准预测） */}
+        <div className="bg-stone-50 p-4 rounded-xl border border-stone-200">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2 text-stone-700 text-sm font-bold">
+              <History className="w-4 h-4" />
+              <span>过往大事 <span className="font-normal text-stone-400 text-xs">(选填，提高准确度)</span></span>
+            </div>
+            <button
+              type="button"
+              onClick={addEvent}
+              disabled={pastEvents.length >= 10}
+              className="flex items-center gap-1 text-xs font-bold text-amber-800 hover:text-amber-900 disabled:text-stone-300"
+            >
+              <Plus className="w-3.5 h-3.5" /> 添加
+            </button>
+          </div>
+          {pastEvents.length === 0 && (
+            <p className="text-xs text-stone-400 leading-relaxed">
+              如：某年升学 / 结婚 / 升职 / 伤病 / 破财等。提供的真实经历越多，AI 推演的走势越贴合您的人生。
+            </p>
+          )}
+          <div className="space-y-2">
+            {pastEvents.map((ev, i) => (
+              <div key={i} className="flex gap-2 items-center">
+                <select
+                  value={ev.year}
+                  onChange={(e) => updateEvent(i, { year: e.target.value })}
+                  className={`${inputClass()} w-24 shrink-0`}
+                >
+                  <option value="">年份</option>
+                  {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+                </select>
+                <select
+                  value={ev.fortune}
+                  onChange={(e) => updateEvent(i, { fortune: e.target.value as '吉' | '凶' })}
+                  className={`${inputClass()} w-16 shrink-0 ${ev.fortune === '吉' ? 'text-green-700' : 'text-red-700'}`}
+                >
+                  <option value="吉">吉</option>
+                  <option value="凶">凶</option>
+                </select>
+                <input
+                  type="text"
+                  value={ev.text || ''}
+                  onChange={(e) => updateEvent(i, { text: e.target.value })}
+                  placeholder="事件（可选）"
+                  maxLength={30}
+                  className={inputClass()}
+                />
+                <button
+                  type="button"
+                  onClick={() => removeEvent(i)}
+                  className="p-1.5 text-stone-400 hover:text-red-600 shrink-0"
+                  title="删除"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
 

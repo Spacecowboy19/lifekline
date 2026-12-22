@@ -4,12 +4,19 @@ export enum Gender {
   FEMALE = 'Female',
 }
 
+export interface PastEvent {
+  year: string;             // 发生年份
+  fortune: '吉' | '凶';     // 吉凶
+  text?: string;            // 事件描述（可选）
+}
+
 export interface UserInput {
-  name?: string;
+  name: string;      // 姓名（必填）
   gender: Gender;
   birthDate: string;   // 出生日期（阳历）YYYY-MM-DD
   birthTime: string;   // 出生时间 HH:MM（不详时按午时 12:00 计）
   birthPlace?: string; // 出生地（可选，用于真太阳时参考）
+  pastEvents?: PastEvent[]; // 过往大事（可选，用作预测校准锚点）
 }
 
 export interface KLinePoint {
