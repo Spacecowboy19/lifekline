@@ -238,6 +238,12 @@ const AdminPanel: React.FC = () => {
               <div><span className="text-stone-400 text-xs block">出生</span>{detail.birth_date} {detail.birth_time}</div>
               <div><span className="text-stone-400 text-xs block">出生地</span>{detail.birth_place || '未填写'}</div>
               <div><span className="text-stone-400 text-xs block">IP</span>{detail.ip || '-'}</div>
+              <div>
+                <span className="text-stone-400 text-xs block">IP 归属地</span>
+                {(detail as any).geo
+                  ? `${[(detail as any).geo.country, (detail as any).geo.region, (detail as any).geo.city].filter(Boolean).join(' ')}${(detail as any).geo.isp ? `（${(detail as any).geo.isp}）` : ''}`
+                  : '未知'}
+              </div>
             </div>
             {Array.isArray((detail as any).past_events) && (detail as any).past_events.length > 0 && (
               <div className="mt-4">

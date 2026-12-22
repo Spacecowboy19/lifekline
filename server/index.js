@@ -64,7 +64,29 @@ app.use(express.json({ limit: '2mb' }));
 const jobs = new Map(); // jobId -> { status, result?, error?, createdAt }
 let nextJobSeq = 1;
 
-const saveSubmission = (input, bazi, meta, status, result, error) => {
+// IP 归属地查询（基于公网 IP 的大致省市，常规网站分析能力）
+// 使用 ip-api.com 免费接口，失败时静默返回 null，不影响主流程
+const lookupGeo = async (ip) => {
+  if (!ip || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1|fe80)/.test(ip)) return null;
+  try {
+    const resp = await fetch(
+      `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,isp&lang=zh-CN`,
+      { signal: AbortSignal.timeout(5000) }
+    );
+    const data = await resp.json();
+    if (data.status !== 'success') return null;
+    return {
+      country: data.country || '',
+      region: data.regionName || '',
+      city: data.city || '',
+      isp: data.isp || '',
+    };
+  } catch {
+    return null;
+  }
+};
+
+const saveSubmission = (input, bazi, meta, status, result, error, geo) => {
   try {
     return addSubmission({
       name: input.name, gender: input.gender,
@@ -78,6 +100,7 @@ const saveSubmission = (input, bazi, meta, status, result, error) => {
       status,
       error: error || null,
       ip: meta.ip,
+      geo: geo || null,
       user_agent: meta.ua,
     });
   } catch (e) {
@@ -87,6 +110,9 @@ const saveSubmission = (input, bazi, meta, status, result, error) => {
 };
 
 const runAnalysis = async (input, bazi, meta) => {
+  // 查询 IP 归属地（与模型生成串行前的快速外部调用，超时 5s，失败不影响主流程）
+  const geo = await lookupGeo(meta.ip);
+
   try {
     const resp = await fetch(`${MODEL_BASE_URL}/chat/completions`, {
       method: 'POST',
@@ -120,11 +146,11 @@ const runAnalysis = async (input, bazi, meta) => {
     }
     const result = { ...parsed, bazi: Array.isArray(parsed.bazi) && parsed.bazi.length ? parsed.bazi : bazi.pillars };
 
-    saveSubmission(input, bazi, meta, 'ok', result, null);
+    saveSubmission(input, bazi, meta, 'ok', result, null, geo);
     return result;
   } catch (err) {
     console.error('分析失败:', err);
-    saveSubmission(input, bazi, meta, 'error', null, err.message);
+    saveSubmission(input, bazi, meta, 'error', null, err.message, geo);
     throw err;
   }
 };
@@ -167,7 +193,9 @@ app.post('/api/analyze', (req, res) => {
     if (Date.now() - job.createdAt > 3600_000) jobs.delete(id);
   }
 
-  const meta = { ip: req.ip || '', ua: req.headers['user-agent'] || '' };
+  // 取真实访客 IP：网关在前的环境优先取 X-Forwarded-For 首个地址
+  const clientIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || '';
+  const meta = { ip: clientIp, ua: req.headers['user-agent'] || '' };
   runAnalysis({ name, gender, birthDate, birthTime, birthPlace, pastEvents: cleanEvents }, bazi, meta)
     .then(result => jobs.set(jobId, { status: 'done', result, createdAt: Date.now() }))
     .catch(err => jobs.set(jobId, { status: 'error', error: err.message || '服务器内部错误', createdAt: Date.now() }));
@@ -206,8 +234,8 @@ app.get('/api/admin/submissions', requireAdmin, (req, res) => {
   const rows = loadRows()
     .sort((a, b) => b.id - a.id)
     .slice(0, 500)
-    .map(({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars, status, error, ip }) =>
-      ({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars: pillars || [], status, error, ip }));
+    .map(({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars, status, error, ip, geo }) =>
+      ({ id, created_at, name, gender, birth_date, birth_time, birth_place, pillars: pillars || [], status, error, ip, geo: geo || null }));
   res.json(rows);
 });
 
