@@ -1,4 +1,4 @@
-# 命势 (Destiny Trend) — Code Wiki
+# 命势 (MingShi · Destiny Trend) — Code Wiki
 
 > 本文档为项目的结构化代码百科，涵盖整体架构、模块职责、关键函数与接口、依赖关系与运行方式。
 
