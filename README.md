@@ -1,4 +1,4 @@
-# 🔮 命势 (MingShi · Destiny Trend)
+# 🔮 命势 (Destiny Trend)
 
 > **基于 AI 大模型和传统八字命理，将人生运势以 K 线图形式可视化展现。**
 

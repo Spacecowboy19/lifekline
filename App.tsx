@@ -356,7 +356,7 @@ const App: React.FC = () => {
             </div>
             <div>
               <h1 className="text-2xl font-serif-sc font-bold text-stone-900 tracking-[0.3em]">命势</h1>
-              <p className="text-[10px] text-stone-500 uppercase tracking-[0.35em]">MingShi · Destiny Trend</p>
+              <p className="text-[10px] text-stone-500 uppercase tracking-[0.35em]">Destiny Trend</p>
             </div>
           </div>
           <div className="hidden md:flex items-center gap-2 text-xs text-stone-600 font-medium border border-stone-300 bg-[#fffdf8] px-4 py-1.5 rounded-full shadow-sm">
