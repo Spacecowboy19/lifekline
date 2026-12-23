@@ -405,7 +405,7 @@ if (fs.existsSync(distDir)) {
 }
 
 app.listen(PORT, async () => {
-  console.log(`✦ 人生排盘服务已启动: http://localhost:${PORT}`);
+  console.log(`✦ 命势服务已启动: http://localhost:${PORT}`);
   console.log(`  模型接口: ${MODEL_API_KEY ? '已配置 (' + MODEL_NAME + ')' : '未配置（/api/analyze 将返回 503）'}`);
   console.log(`  后台管理: ${ADMIN_TOKEN ? '已启用，访问 /#admin' : '未启用（缺少 ADMIN_TOKEN）'}`);
   console.log(`  存储: ${useD1 ? 'Cloudflare D1（持久化）' : 'JSON 文件（临时）'}`);

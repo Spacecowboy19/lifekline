@@ -277,7 +277,7 @@ const App: React.FC = () => {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${userName || '用户'} - 人生排盘命理报告</title>
+  <title>${userName || '用户'} - 命势命理报告</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=Inter:wght@400;600&display=swap');
@@ -292,7 +292,7 @@ const App: React.FC = () => {
 
     <!-- Header -->
     <div class="text-center border-b border-stone-300 pb-8">
-      <h1 class="text-4xl font-bold font-serif-sc text-stone-900 mb-2">${userName ? userName + '的' : ''}人生排盘命理报告</h1>
+      <h1 class="text-4xl font-bold font-serif-sc text-stone-900 mb-2">${userName ? userName + '的' : ''}命势命理报告</h1>
       <p class="text-stone-500 text-sm">生成时间：${timeString}</p>
     </div>
 
@@ -319,7 +319,7 @@ const App: React.FC = () => {
 
     <!-- Footer -->
     <div class="text-center text-stone-400 text-sm py-12 border-t border-stone-300 mt-12">
-      <p>&copy; ${now.getFullYear()} 人生排盘 | 仅供娱乐与文化研究，请勿迷信</p>
+      <p>&copy; ${now.getFullYear()} 命势 | 仅供娱乐与文化研究，请勿迷信</p>
     </div>
 
   </div>
@@ -355,8 +355,8 @@ const App: React.FC = () => {
               命
             </div>
             <div>
-              <h1 className="text-2xl font-serif-sc font-bold text-stone-900 tracking-[0.3em]">人生排盘</h1>
-              <p className="text-[10px] text-stone-500 uppercase tracking-[0.35em]">Life Destiny Chart</p>
+              <h1 className="text-2xl font-serif-sc font-bold text-stone-900 tracking-[0.3em]">命势</h1>
+              <p className="text-[10px] text-stone-500 uppercase tracking-[0.35em]">Destiny Trend</p>
             </div>
           </div>
           <div className="hidden md:flex items-center gap-2 text-xs text-stone-600 font-medium border border-stone-300 bg-[#fffdf8] px-4 py-1.5 rounded-full shadow-sm">
@@ -609,7 +609,7 @@ const App: React.FC = () => {
       {/* Footer */}
       <footer className="w-full bg-stone-900 text-stone-400 py-8 mt-auto no-print">
         <div className="max-w-7xl mx-auto px-4 text-center text-sm">
-          <p className="font-serif-sc tracking-[0.3em] text-stone-500 mb-2">人生排盘</p>
+          <p className="font-serif-sc tracking-[0.3em] text-stone-500 mb-2">命势</p>
           <p>&copy; {new Date().getFullYear()} 仅供娱乐与文化研究，请勿迷信</p>
         </div>
       </footer>

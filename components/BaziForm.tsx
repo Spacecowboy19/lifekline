@@ -440,7 +440,7 @@ const BaziForm: React.FC<BaziFormProps> = ({ onSubmit, isLoading }) => {
           ) : (
             <>
               <Sparkles className="h-5 w-5" />
-              <span>生成人生排盘</span>
+              <span>生成命势图</span>
             </>
           )}
         </button>
